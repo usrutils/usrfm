@@ -61,6 +61,21 @@ pub struct Appearance {
     pub row_height: f32,
     pub font_size: f32,
     pub animations: bool,
+    pub home: HomeName,
+}
+
+/// What the address bar calls the home folder.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HomeName {
+    #[default]
+    Home,
+    /// The name of the user.
+    User,
+    /// `~`
+    Tilde,
+    /// No short name: `/home/me`.
+    Path,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,6 +326,7 @@ impl Default for Appearance {
             row_height: 34.,
             font_size: 13.,
             animations: true,
+            home: HomeName::default(),
         }
     }
 }

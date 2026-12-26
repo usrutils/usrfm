@@ -12,6 +12,7 @@ use crate::frame::{MAC_BUTTONS, window_buttons};
 use crate::icon::Icon;
 use crate::motion::spring;
 use crate::places::user_name;
+use crate::settings::HomeName;
 use crate::theme::MONO;
 use crate::widgets::{chevron, mono, no_drag, ring};
 
@@ -194,7 +195,17 @@ impl Explorer {
         let crumbs = match &self.page {
             Page::Computer => vec![("My PC".into(), Page::Computer)],
             Page::Settings => vec![("Settings".into(), Page::Settings)],
-            Page::Folder(dir) => crumbs(dir, std::env::home_dir().as_deref()),
+            Page::Folder(dir) => {
+                let home = std::env::home_dir();
+                let name = match self.settings.appearance.home {
+                    HomeName::Home => "Home".into(),
+                    HomeName::User => user_name(),
+                    HomeName::Tilde => "~".into(),
+                    HomeName::Path => String::new(),
+                };
+                let home = home.as_deref().filter(|_| !name.is_empty());
+                crumbs(dir, home.map(|home| (home, &*name)))
+            }
         };
         let skipped = crumbs.len().saturating_sub(CRUMBS_SHOWN);
         let last = crumbs.len() - 1;
@@ -568,17 +579,22 @@ impl Render for Dragged {
     }
 }
 
-/// Path parts from the home folder, or from the root when outside of it.
-pub(super) fn crumbs(dir: &Path, home: Option<&Path>) -> Vec<(SharedString, Page)> {
+/// Path parts from the home folder with its name, or from the root when outside of it.
+pub(super) fn crumbs(dir: &Path, home: Option<(&Path, &str)>) -> Vec<(SharedString, Page)> {
     let mut crumbs = Vec::new();
     for path in dir.ancestors() {
-        let is_home = home == Some(path);
-        let name = if is_home {
-            "Home".into()
-        } else {
-            let name = path.file_name().unwrap_or(path.as_os_str());
-            SharedString::from(name.to_string_lossy().into_owned())
-        };
+        let home = home.filter(|(home, _)| *home == path);
+        let is_home = home.is_some();
+        let name = home.map_or_else(
+            || {
+                path.file_name()
+                    .unwrap_or(path.as_os_str())
+                    .to_string_lossy()
+                    .into_owned()
+            },
+            |(_, name)| name.to_string(),
+        );
+        let name = SharedString::from(name);
         crumbs.push((name, Page::Folder(path.to_path_buf())));
         if is_home {
             break;

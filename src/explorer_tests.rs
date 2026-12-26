@@ -421,14 +421,17 @@ fn broken_settings_file_is_not_overwritten(cx: &mut TestAppContext) {
 
 #[test]
 fn path_bar_starts_at_home() {
-    let names = |dir: &str| -> Vec<String> {
-        let crumbs = crumbs(Path::new(dir), Some(Path::new("/home/me")));
+    let home = Some((Path::new("/home/me"), "Home"));
+    let names_from = |dir: &str, home| -> Vec<String> {
+        let crumbs = crumbs(Path::new(dir), home);
         crumbs
             .into_iter()
             .map(|(name, _)| name.to_string())
             .collect()
     };
+    let names = |dir: &str| names_from(dir, home);
     assert_eq!(names("/home/me/a/b"), ["Home", "a", "b"]);
+    assert_eq!(names_from("/home/me/a", None), ["/", "home", "me", "a"]);
     assert_eq!(names("/etc/ssh"), ["/", "etc", "ssh"]);
     assert_eq!(names("/"), ["/"]);
 }

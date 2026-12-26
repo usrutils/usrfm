@@ -215,7 +215,7 @@ impl Explorer {
         );
         let terminal = self.field(Field::Terminal, theme, cx).w(px(260.));
         let general = vec![
-            wide_setting("Open with", "Files and folders", clicks, narrow, theme)
+            wide_setting("Click to open", "Files and folders", clicks, narrow, theme)
                 .into_any_element(),
             wide_setting(
                 "Terminal",

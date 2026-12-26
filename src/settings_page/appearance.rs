@@ -8,7 +8,7 @@ use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 use super::fields::Field;
 use super::slider::Slider;
 use crate::explorer::Explorer;
-use crate::settings::{Appearance, ThemeChoice};
+use crate::settings::{Appearance, HomeName, ThemeChoice};
 use crate::theme::{Theme, color};
 use crate::widgets::{action_button, keyboard, setting, setting_row, settings_panel, wide_setting};
 
@@ -42,6 +42,18 @@ impl Explorer {
             theme,
             cx,
         );
+        let home = self.choice(
+            &[
+                ("Home", HomeName::Home),
+                ("Username", HomeName::User),
+                ("~", HomeName::Tilde),
+                ("Full path", HomeName::Path),
+            ],
+            look.home,
+            |settings, home| settings.appearance.home = home,
+            theme,
+            cx,
+        );
         let changed = *look != Appearance::default();
         let reset =
             action_button("Reset appearance", false, changed, theme).when(changed, |button| {
@@ -70,6 +82,14 @@ impl Explorer {
                 .into_any_element(),
             self.slider(Slider::FontSize, look.font_size, narrow, theme, cx)
                 .into_any_element(),
+            wide_setting(
+                "Home folder in the address bar",
+                "How a path inside your home folder starts",
+                home,
+                narrow,
+                theme,
+            )
+            .into_any_element(),
             setting(
                 "Animations",
                 "Short movements when something changes",
