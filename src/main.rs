@@ -35,6 +35,8 @@ mod places;
 mod preview;
 mod properties;
 mod report;
+#[cfg(target_os = "linux")]
+mod resident;
 mod root;
 mod settings;
 mod settings_page;
@@ -84,6 +86,10 @@ fn main() {
         cli::Command::Settings => Some(Page::Settings),
         _ => None,
     };
+    #[cfg(target_os = "linux")]
+    if resident::hand_over(start.as_ref(), select.as_deref()) {
+        return;
+    }
     if let Some(paths) = paths::Paths::of_user() {
         report::catch_crashes(report::folder(&paths.state));
     }
@@ -92,6 +98,10 @@ fn main() {
         if let Err(error) = theme::load_fonts(cx) {
             eprintln!("usrfm: cannot load the fonts: {error:#}");
         }
+        // The last window decides below.
+        cx.set_quit_mode(gpui::QuitMode::Explicit);
+        #[cfg(target_os = "linux")]
+        resident::listen(cx);
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 operations::stop_and_quit(cx);

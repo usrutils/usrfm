@@ -296,13 +296,25 @@ pub struct Sidebar {
     pub order: Vec<PathBuf>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Start {
     pub page: StartPage,
     /// Used when `page` is `folder`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<PathBuf>,
+    /// Stay in the memory after the last window, so the next one opens at once. Only on Linux.
+    pub keep_ready: bool,
+}
+
+impl Default for Start {
+    fn default() -> Self {
+        Self {
+            page: StartPage::default(),
+            folder: None,
+            keep_ready: true,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]

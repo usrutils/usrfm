@@ -363,6 +363,17 @@ impl Explorer {
                 );
             rows.push(row.into_any_element());
         }
+        if cfg!(target_os = "linux") {
+            rows.push(
+                setting(
+                    "Keep usrfm ready",
+                    "Stays running after the last window, so the next one opens at once. Uses about 120 MB of memory",
+                    theme,
+                )
+                .child(self.toggle("keep ready", |s| &mut s.start.keep_ready, theme, cx))
+                .into_any_element(),
+            );
+        }
         let parts = [
             (
                 "overview",

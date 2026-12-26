@@ -431,7 +431,7 @@ pub fn may_close(window: &mut Window, cx: &mut App) -> bool {
     false
 }
 
-/// For the last window: stops what is running and lets it clean up before the app ends.
+/// For the last window: stops what is running and lets it clean up before the app ends or waits.
 pub fn stop_and_quit(cx: &mut App) {
     let operations = Operations::of(cx);
     operations.update(cx, |operations, cx| {
@@ -451,9 +451,14 @@ pub fn stop_and_quit(cx: &mut App) {
         }
         cx.update(|cx| {
             // Another window can have been opened in the meantime.
-            if cx.windows().is_empty() {
-                cx.quit();
+            if !cx.windows().is_empty() {
+                return;
             }
+            #[cfg(target_os = "linux")]
+            if crate::resident::stay(cx) {
+                return;
+            }
+            cx.quit();
         });
     })
     .detach();

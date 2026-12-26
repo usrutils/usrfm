@@ -41,6 +41,26 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **Icons:** 16 icon packs, or your own as SVG files, `pack.toml`, Iconify JSON or a Linux icon theme. [docs/icon-packs.md](docs/icon-packs.md) describes the formats. Single icons can be replaced too
 - **File types:** "Image", "PNG image" or "PNG file", and your own names for other extensions
 - **Settings:** on a page that shows every change at once, or in a TOML file
+- **Quick start (Linux):** usrfm stays running after its last window, so the next one opens at once
+
+## Memory and start time
+
+"Keep usrfm ready" in Settings > Start is on by default. Without it, usrfm ends with its last window and has to set up the graphics driver again at every start. Measured on Linux with KDE Plasma, Wayland and an NVIDIA RTX 3060:
+
+| | Kept ready | Started again |
+|---|---|---|
+| First picture after | about 0.14 s | about 0.53 s |
+| Memory without a window | about 105 to 130 MB, and 19 MB on the graphics card | none |
+| Processor without a window | none measurable | none |
+
+About half of that memory is shared with other programs or can be freed by the system when it is needed. The amount stayed the same between the 10th and the 20th window. With one window open, usrfm uses about 115 MB, and 53 MB on the graphics card. The first start after you log in takes the longer time. usrfm ends when you log out.
+
+To turn it off, use the switch or `settings.toml`:
+
+```toml
+[start]
+keep_ready = false
+```
 
 ## Keys
 
