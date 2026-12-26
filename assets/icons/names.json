@@ -97,6 +97,7 @@
   "house",
   "home"
  ],
+  "info": ["info", "info-circle", "information-circle", "information", "info-box"],
  "lock": [
   "lock",
   "lock-simple",
@@ -131,6 +132,7 @@
   "arrow-sync",
   "reload"
  ],
+  "search": ["search", "magnifying-glass", "search-01", "magnifier", "search-2", "magnify"],
  "settings": [
   "gear-six",
   "settings",

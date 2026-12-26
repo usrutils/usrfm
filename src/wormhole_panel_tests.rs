@@ -54,6 +54,7 @@ fn open(
                 PanelEvent::Close => "close",
                 PanelEvent::Settings(settings) if settings.mailbox.is_some() => "own",
                 PanelEvent::Settings(_) => "public",
+                PanelEvent::AskFolder => "ask",
                 PanelEvent::Show(_) => "show",
             });
         })
@@ -147,12 +148,11 @@ fn receives_into_the_open_or_another_folder(cx: &mut TestAppContext) {
     // A folder without room leaves the offer open.
     send(cx, Event::Refused("Not enough space".into()));
     click(cx, "button Other folder…");
-    cx.simulate_path_prompt_response(|_| Some(vec!["/other".into()]));
-    cx.run_until_parked();
+    panel.update(cx, |panel, cx| panel.accept("/other".into(), cx));
     assert_eq!(answer.try_recv(), Ok(Some("/other".into())));
     send(cx, Event::Done(Some("/other/a.txt".into())));
     click(cx, "button Show in folder");
-    assert_eq!(*seen.borrow(), ["show", "close"]);
+    assert_eq!(*seen.borrow(), ["ask", "show", "close"]);
 }
 
 #[gpui::test]

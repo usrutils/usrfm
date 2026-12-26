@@ -13,6 +13,7 @@ use crate::icon::Icon;
 use crate::launch;
 use crate::menu::{Item, Menu};
 use crate::settings::{Column, Columns};
+use crate::settings_page::menu_editor;
 use crate::window::open_window;
 use crate::wormhole_panel::PanelEvent;
 
@@ -32,15 +33,28 @@ fn with<R>(
 
 impl Explorer {
     /// Reads the entries from the settings folder, for the next time a menu opens.
-    pub(super) fn load_menu(&mut self, cx: &mut Context<Self>) {
+    pub fn load_menu(&mut self, cx: &mut Context<Self>) {
         let Some(dir) = self.paths.as_ref().map(|paths| paths.context_menu.clone()) else {
             self.menu_nodes = custom_menu::standard();
             return;
         };
-        let loaded = cx.background_spawn(async move { custom_menu::load_or_standard(&dir) });
+        let editor = self.settings_view.menu.clone();
+        let read = editor.update(cx, |editor, _| editor.start_reading());
+        let loaded = cx.background_spawn(async move {
+            // First, because this can create the folder.
+            let nodes = custom_menu::load_or_standard(&dir);
+            (nodes, menu_editor::read(&dir))
+        });
         cx.spawn(async move |this, cx| {
-            let nodes: Vec<Node> = loaded.await;
-            this.update(cx, |this, _| this.menu_nodes = nodes).ok();
+            let (nodes, files): (Vec<Node>, _) = loaded.await;
+            this.update(cx, |this, cx| {
+                // The editor may have changed the files again in the meantime.
+                let newest = editor.update(cx, |editor, cx| editor.show(read, files, cx));
+                if newest {
+                    this.menu_nodes = nodes;
+                }
+            })
+            .ok();
         })
         .detach();
     }
@@ -73,6 +87,7 @@ impl Explorer {
         let key = |action: BuiltIn, id: &str| Some((action, self.key(id)?.into()));
         let state = custom_menu::State {
             hidden_shown: self.settings.show_hidden,
+            can_open_as_root: crate::root::is_possible(),
             keys: [
                 key(BuiltIn::Open, "open"),
                 key(BuiltIn::OpenInTerminal, "terminal"),
@@ -145,6 +160,10 @@ impl Explorer {
                 let folder = if target.is_dir() { target } else { dir };
                 self.open_terminal_in(folder, cx);
             }
+            BuiltIn::OpenAsRoot => {
+                let folder = if target.is_dir() { target } else { dir };
+                self.open_as_root(folder, cx);
+            }
             BuiltIn::CopyAbsolutePath if paths.is_empty() => copy(&[dir], cx),
             BuiltIn::CopyAbsolutePath => copy(paths, cx),
             BuiltIn::CopyRelativePath => {
@@ -161,6 +180,12 @@ impl Explorer {
             BuiltIn::Send => self.send_files(paths.to_vec(), window, cx),
             BuiltIn::Receive => self.receive_files(dir.to_path_buf(), window, cx),
             BuiltIn::Separator => {}
+        }
+    }
+
+    pub(super) fn open_as_root(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        if let Err(error) = crate::root::open(dir) {
+            self.report(format!("Cannot open a root window: {error}"), cx);
         }
     }
 
@@ -225,6 +250,19 @@ impl Explorer {
                 this.wormhole = None;
                 window.focus(&this.focus, cx);
                 cx.notify();
+            }
+            PanelEvent::AskFolder => {
+                let wanted = Wanted {
+                    title: "Save in",
+                    button: "Save here",
+                    files: false,
+                };
+                let accept = |this: &mut Self, dir, _: &mut Window, cx: &mut Context<Self>| {
+                    if let Some((panel, _)) = &this.wormhole {
+                        panel.clone().update(cx, |panel, cx| panel.accept(dir, cx));
+                    }
+                };
+                this.ask_path(wanted, None, accept, window, cx);
             }
             PanelEvent::Settings(servers) => {
                 this.change_now(|settings| settings.wormhole = servers.clone(), cx);

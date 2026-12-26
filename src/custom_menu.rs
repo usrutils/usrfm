@@ -24,8 +24,8 @@ use crate::launch;
 use crate::menu::{self, Item};
 
 /// Submenus inside each other.
-const MAX_DEPTH: usize = 5;
-const MAX_ENTRIES: usize = 200;
+pub const MAX_DEPTH: usize = 5;
+pub const MAX_ENTRIES: usize = 200;
 /// Larger files are not entries.
 const MAX_FILE: u64 = 64 * 1024;
 
@@ -57,6 +57,15 @@ show_for = "folders"
 name = "Open in terminal"
 action = "open-in-terminal"
 icon = "terminal"
+"#,
+    ),
+    (
+        "25-open-as-root.toml",
+        r#"# Opens the folder in a second window with all rights. The system asks for your password.
+# Only shown where this is possible.
+name = "Open as root"
+action = "open-as-root"
+icon = "lock"
 "#,
     ),
     (
@@ -145,7 +154,13 @@ macro_rules! built_ins {
         pub enum BuiltIn { $($action),+ }
 
         impl BuiltIn {
-            /// `name` as in the files.
+            pub const ALL: &[Self] = &[$(Self::$action),+];
+
+            /// As in the files.
+            pub fn name(self) -> &'static str {
+                match self { $(Self::$action => $name),+ }
+            }
+
             fn from_name(name: &str) -> Option<Self> {
                 match name { $($name => Some(Self::$action),)+ _ => None }
             }
@@ -157,6 +172,7 @@ built_ins! {
     Open => "open",
     OpenInNewWindow => "open-in-new-window",
     OpenInTerminal => "open-in-terminal",
+    OpenAsRoot => "open-as-root",
     CopyAbsolutePath => "copy-absolute-path",
     CopyRelativePath => "copy-relative-path",
     CopyName => "copy-name",
@@ -173,6 +189,7 @@ built_ins! {
 pub struct State {
     /// Sets the check mark of `ToggleHidden`.
     pub hidden_shown: bool,
+    pub can_open_as_root: bool,
     /// Shortcuts as shown on the right.
     pub keys: Vec<(BuiltIn, SharedString)>,
 }
@@ -190,16 +207,16 @@ pub enum Node {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
-    name: String,
-    icon: Option<Icon>,
-    run: Run,
-    show_for: ShowFor,
+    pub name: String,
+    pub icon: Option<Icon>,
+    pub run: Run,
+    pub show_for: ShowFor,
     /// In lower case. Empty: all.
-    extensions: Vec<String>,
+    pub extensions: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
-enum Run {
+pub enum Run {
     /// Program and arguments, with placeholders.
     Command(Vec<String>),
     /// Gets the selected paths as arguments.
@@ -209,7 +226,7 @@ enum Run {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum ShowFor {
+pub enum ShowFor {
     #[default]
     Any,
     /// Files or folders are selected.
@@ -219,6 +236,19 @@ enum ShowFor {
     Folders,
     /// Nothing is selected.
     Empty,
+}
+
+impl ShowFor {
+    /// As in the files.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Any => "any",
+            Self::Selection => "selection",
+            Self::Files => "files",
+            Self::Folders => "folders",
+            Self::Empty => "empty",
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -364,28 +394,34 @@ impl Reader {
                 Err(error) => Some(broken(error)),
             };
         }
-        if !data.is_file() || is_hidden(&data) {
-            return None;
-        }
-        if has_extension(file, &["toml"]) {
-            if data.len() > MAX_FILE {
-                return Some(Node::Broken(format!("{file}: the file is too large")));
-            }
-            return Some(match fs::read_to_string(&path) {
-                Ok(text) => parse(file, &text),
-                Err(error) => broken(error),
-            });
-        }
-        is_executable(file, &data).then(|| {
-            Node::Entry(Entry {
-                name: script_name(file).into(),
-                icon: None,
-                run: Run::Script(path),
-                show_for: ShowFor::Any,
-                extensions: Vec::new(),
-            })
+        Some(match read_entry(file, path, &data)? {
+            Ok(entry) => Node::Entry(entry),
+            Err(error) => Node::Broken(format!("{file}: {error}")),
         })
     }
+}
+
+/// The entry in a file, or what is wrong with it. None: the file is not part of the menu.
+pub fn read_entry(file: &str, path: PathBuf, data: &fs::Metadata) -> Option<Result<Entry, String>> {
+    if !data.is_file() || is_hidden(data) {
+        return None;
+    }
+    if has_extension(file, &["toml"]) {
+        if data.len() > MAX_FILE {
+            return Some(Err("the file is too large".into()));
+        }
+        let text = fs::read_to_string(&path).map_err(|error| error.to_string());
+        return Some(text.and_then(|text| parse_entry(file, &text)));
+    }
+    is_executable(file, data).then(|| {
+        Ok(Entry {
+            name: script_name(file).into(),
+            icon: None,
+            run: Run::Script(path),
+            show_for: ShowFor::Any,
+            extensions: Vec::new(),
+        })
+    })
 }
 
 #[cfg(unix)]
@@ -417,7 +453,7 @@ fn parse(file: &str, text: &str) -> Node {
     }
 }
 
-fn parse_entry(file: &str, text: &str) -> Result<Entry, String> {
+pub fn parse_entry(file: &str, text: &str) -> Result<Entry, String> {
     let entry: EntryFile =
         toml_edit::de::from_str(text).map_err(|error| error.message().to_string())?;
     let run = match (entry.command, entry.action) {
@@ -467,7 +503,7 @@ fn check_command(command: &[String]) -> Result<(), String> {
     }
 }
 
-fn has_extension(file: &str, extensions: &[&str]) -> bool {
+pub fn has_extension(file: &str, extensions: &[&str]) -> bool {
     file.rsplit_once('.').is_some_and(|(_, extension)| {
         extensions
             .iter()
@@ -476,28 +512,32 @@ fn has_extension(file: &str, extensions: &[&str]) -> bool {
 }
 
 /// Splits `10-Name` and `10 Name`.
-fn split_number(name: &str) -> Option<(&str, &str)> {
+pub fn split_number(name: &str) -> Option<(&str, &str)> {
     let digits = name.bytes().take_while(u8::is_ascii_digit).count();
     let (number, rest) = name.split_at(digits);
     let rest = rest.strip_prefix(['-', ' '])?.trim_start();
     (digits > 0 && !rest.is_empty()).then_some((number, rest))
 }
 
-fn shown_name(name: &str) -> &str {
+pub fn shown_name(name: &str) -> &str {
     split_number(name).map_or(name, |(_, rest)| rest)
 }
 
-fn script_name(file: &str) -> &str {
+pub fn script_name(file: &str) -> &str {
+    shown_name(script_stem(file))
+}
+
+/// Without the extension, if it is one of a script.
+pub fn script_stem(file: &str) -> &str {
     let known = ["sh", "bash", "fish", "py", "bat", "cmd", "exe", "ps1"];
-    let name = match file.rsplit_once('.') {
+    match file.rsplit_once('.') {
         Some((name, _)) if !name.is_empty() && has_extension(file, &known) => name,
         _ => file,
-    };
-    shown_name(name)
+    }
 }
 
 /// By number, so 5 comes before 10. Names without a number come last.
-fn sort_key(name: &str) -> (Reverse<bool>, u64, String, String) {
+pub fn sort_key(name: &str) -> (Reverse<bool>, u64, String, String) {
     let number = split_number(name).map(|(number, _)| number.parse().unwrap_or(u64::MAX));
     (
         Reverse(number.is_some()),
@@ -589,6 +629,11 @@ fn build(
             (!items.is_empty()).then(|| Item::submenu(name.clone(), items))
         }
         Node::Entry(entry) if !target.fits(entry) => None,
+        Node::Entry(entry)
+            if entry.run == Run::BuiltIn(BuiltIn::OpenAsRoot) && !state.can_open_as_root =>
+        {
+            None
+        }
         Node::Entry(entry) => Some(match &entry.run {
             Run::BuiltIn(BuiltIn::Separator) => Item::Separator,
             Run::BuiltIn(action) => built_in(*action, entry, state, on_built_in.clone()),

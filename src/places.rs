@@ -121,10 +121,16 @@ pub fn disks() -> Vec<Disk> {
     disks
 }
 
+/// Mounts that belong to the system or to programs, like the ones Flatpak makes for an update.
 fn is_system_mount(path: &Path) -> bool {
-    ["/boot", "/efi", "/System/Volumes"]
-        .iter()
-        .any(|system| path.starts_with(system))
+    if !cfg!(unix) || path.starts_with("/run/media") {
+        return false;
+    }
+    let places = [
+        "/boot", "/efi", "/dev", "/proc", "/sys", "/run", "/tmp", "/var", "/snap", "/usr", "/etc",
+        "/System", "/private",
+    ];
+    places.iter().any(|place| path.starts_with(place))
 }
 
 fn name(device: &Path, path: &Path, labels: &HashMap<PathBuf, String>) -> String {
@@ -183,6 +189,16 @@ mod tests {
         assert_eq!(unescape("Gr\\xc3\\xb6\\xc3\\x9fe"), "Größe");
         assert_eq!(unescape("a\\xzz"), "a\\xzz");
         assert_eq!(unescape("end\\x2"), "end\\x2");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn leaves_out_mounts_of_programs() {
+        let is_system = |path: &str| is_system_mount(Path::new(path));
+        assert!(is_system("/var/tmp/flatpak-cache-X/org.gnome.Platform-Y"));
+        assert!(is_system("/run/user/1000/doc") && is_system("/boot/efi"));
+        assert!(!is_system("/") && !is_system("/run/media/me/stick"));
+        assert!(!is_system("/mnt/data") && !is_system("/home") && !is_system("/Volumes/Stick"));
     }
 
     #[test]

@@ -36,6 +36,7 @@ impl Files {
         let dir = self.0.join("open");
         let paths: Vec<_> = selected.iter().map(|name| dir.join(name)).collect();
         let state = State {
+            can_open_as_root: true,
             hidden_shown: true,
             keys: vec![(BuiltIn::Open, "Enter".into())],
         };
@@ -99,6 +100,7 @@ fn standard_menu_fits_the_selection() {
         [
             "Open [Enter]",
             "Open in terminal",
+            "Open as root",
             "--",
             "Copy absolute path",
             "Copy relative path",
@@ -112,6 +114,7 @@ fn standard_menu_fits_the_selection() {
         [
             "Open in new window",
             "Open in terminal",
+            "Open as root",
             "--",
             "Copy absolute path",
             "Receive with Wormhole",

@@ -90,6 +90,8 @@ fn names(icon: Icon) -> (Kind, Names) {
         Icon::Music => &["folder-music"],
         Icon::Pictures => &["folder-pictures", "folder-images"],
         Icon::Refresh => &["view-refresh", "view-refresh-symbolic"],
+        Icon::Info => &["help-about", "dialog-information"],
+        Icon::Search => &["edit-find", "system-search", "edit-find-symbolic"],
         Icon::Settings => &[
             "configure",
             "preferences-system-symbolic",

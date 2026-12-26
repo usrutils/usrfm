@@ -121,7 +121,18 @@ impl Explorer {
         let mut shown = Vec::new();
         let mut depths = Vec::new();
         self.hidden = 0;
-        let mut open = vec![(self.sorted_entries(0..self.top, hidden), 0)];
+        let first = match self.found {
+            Some(found) => self.sorted_entries(self.top..self.top + found, hidden),
+            None => {
+                let mut rows = self.sorted_entries(0..self.top, hidden);
+                if let Some(search) = self.search.as_ref().filter(|s| !s.query.is_empty()) {
+                    let name = |ix: usize| self.entries[ix].name.to_string_lossy().to_lowercase();
+                    rows.retain(|&ix| search.query.rank(&name(ix)).is_some());
+                }
+                rows
+            }
+        };
+        let mut open = vec![(first, 0)];
         // The next rows are at the end of the last list.
         while let Some((rows, depth)) = open.last_mut() {
             let depth = *depth;
@@ -212,7 +223,7 @@ impl Explorer {
         entries.map(|entry| entry.path.clone()).collect()
     }
 
-    fn scroll_to_cursor(&mut self) {
+    pub(super) fn scroll_to_cursor(&mut self) {
         let Some(ix) = self.cursor else { return };
         if self.view == View::Gallery {
             let visible = self.strip_length();
@@ -247,7 +258,16 @@ impl Explorer {
         cx.notify();
     }
 
-    pub(super) fn select_none(&mut self, _: &SelectNone, _: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn select_none(
+        &mut self,
+        _: &SelectNone,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Escape first leaves the search, then clears the selection.
+        if self.search.is_some() {
+            return self.close_search(window, cx);
+        }
         self.selected.clear();
         cx.notify();
     }
@@ -459,21 +479,56 @@ impl Explorer {
     // Views
 
     pub(super) fn folder_page(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let bar = self.search_bar(theme, cx);
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .children(bar)
+            .child(self.folder_content(theme, cx))
+            .into_any_element()
+    }
+
+    fn folder_content(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         if let Some(error) = &self.error {
             let icon = if self.is_locked {
                 Icon::Lock
             } else {
                 Icon::Folder
             };
-            return self.message(icon, error.clone(), theme.text, theme, cx);
+            let message = self.message(icon, error.clone(), theme.text, theme, cx);
+            if !self.is_locked || !crate::root::is_possible() {
+                return message.into_any_element();
+            }
+            let open = crate::widgets::button("Open as root", theme).on_click(cx.listener(
+                |this, _, _, cx| {
+                    if let Some(dir) = this.dir() {
+                        this.open_as_root(&dir, cx);
+                    }
+                },
+            ));
+            return message.child(open).into_any_element();
         }
         if self.shown.is_empty() {
             let text = match (self.loading, self.hidden) {
                 (true, _) => return div().flex_1().into_any_element(),
+                _ if self.search.as_ref().is_some_and(|search| search.running) => {
+                    "Searching".into()
+                }
+                _ if self
+                    .search
+                    .as_ref()
+                    .is_some_and(|search| !search.query.is_empty()) =>
+                {
+                    "No name fits your search".into()
+                }
                 (_, 0) => "Nothing in here".into(),
                 (_, n) => format!("Only {}", format::count(n, "hidden item", "hidden items")),
             };
-            return self.message(Icon::Folder, text, theme.muted, theme, cx);
+            return self
+                .message(Icon::Folder, text, theme.muted, theme, cx)
+                .into_any_element();
         }
         let page = div()
             .flex_1()
@@ -624,7 +679,7 @@ impl Explorer {
                 None if entry.is_dir && self.settings.folder_sizes => "…".into(),
                 None => String::new(),
             },
-            Column::Kind => format::kind(Path::new(&entry.name), entry.is_dir),
+            Column::Kind => crate::kinds::kind(Path::new(&entry.name), entry.is_dir),
             Column::Extension => {
                 let extension = Path::new(&entry.name).extension().filter(|_| !entry.is_dir);
                 let extension = extension.map(|extension| extension.to_string_lossy());
@@ -1049,7 +1104,7 @@ impl Explorer {
         let current = self.cursor.filter(|&ix| ix < count).unwrap_or(0);
         let picture = self.image(current, Side::Large, 128., theme, cx);
         let entry = &self.entries[self.shown[current]];
-        let mut facts = vec![format::kind(Path::new(&entry.name), entry.is_dir)];
+        let mut facts = vec![crate::kinds::kind(Path::new(&entry.name), entry.is_dir)];
         facts.extend(self.size_of(entry).map(format::file_size));
         facts.extend(entry.modified.map(format::date));
         let title = div()
@@ -1146,7 +1201,7 @@ impl Explorer {
         color: gpui::Rgba,
         theme: Theme,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Stateful<Div> {
         div()
             .id("message")
             .flex_1()
@@ -1165,7 +1220,6 @@ impl Explorer {
             )
             .child(self.icons.draw(icon, 48., theme.muted))
             .child(text)
-            .into_any_element()
     }
 
     // Below the files
@@ -1214,6 +1268,14 @@ impl Explorer {
     }
 
     fn summary(&self) -> String {
+        let typed = self.typing.text();
+        if !typed.is_empty() {
+            return if self.typed_misses {
+                format!("No name with “{typed}”")
+            } else {
+                format!("Going to “{typed}”")
+            };
+        }
         if self.loading {
             return String::new();
         }

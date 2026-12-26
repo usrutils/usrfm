@@ -805,3 +805,117 @@ fn sections_of_my_pc_can_be_hidden(cx: &mut TestAppContext) {
     click(cx, "button Show everything");
     assert!(saved(&files).computer.hidden.is_empty());
 }
+
+#[gpui::test]
+fn typing_jumps_to_a_name(cx: &mut TestAppContext) {
+    let files = Files::new();
+    for name in ["nano", "nemo", "notes"] {
+        fs::write(files.0.join("files").join(name), "").unwrap();
+    }
+    let (view, cx) = open(&files, files.page(""), cx);
+    assert_eq!(names(&view, cx), ["sub", "a.txt", "nano", "nemo", "notes"]);
+    cx.simulate_keystrokes("down n e m");
+    cx.run_until_parked();
+    assert_eq!(selected(&view, cx), [3]);
+    // After a break a new word starts.
+    cx.executor().advance_clock(crate::typing::BREAK * 2);
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |this, _| this.typing.text().is_empty()));
+}
+
+#[gpui::test]
+fn search_filters_and_looks_into_subfolders(cx: &mut TestAppContext) {
+    let files = Files::new();
+    fs::write(files.0.join("files/sub/deep/a-deep.txt"), "").unwrap();
+    let (view, cx) = open(&files, files.page(""), cx);
+    cx.simulate_keystrokes("ctrl-f");
+    cx.run_until_parked();
+    cx.simulate_input("TXT");
+    cx.run_until_parked();
+    assert_eq!(names(&view, cx), ["a.txt"]);
+    assert_eq!(selected(&view, cx), [0]);
+
+    click(cx, "choice Subfolders too");
+    // The names are read by threads of their own.
+    for _ in 0..200 {
+        std::thread::sleep(Duration::from_millis(5));
+        cx.executor().advance_clock(Duration::from_millis(200));
+        cx.run_until_parked();
+        if names(&view, cx).len() == 2 {
+            break;
+        }
+    }
+    let mut found = names(&view, cx);
+    found.sort();
+    let deep = Path::new("sub").join("deep").join("a-deep.txt");
+    assert_eq!(found, ["a.txt", deep.to_str().unwrap()]);
+
+    // Escape shows the whole folder again and keeps the keyboard in the list.
+    click(cx, "close search");
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+    assert!(view.read_with(cx, |this, _| this.search.is_none() && this.found.is_none()));
+    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_input("sub");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(page(&view, cx), files.page("sub"));
+    assert!(view.read_with(cx, |this, _| this.search.is_none()));
+}
+
+#[gpui::test]
+fn escape_leaves_the_search(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page(""), cx);
+    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_input("nothing like this");
+    cx.run_until_parked();
+    assert!(names(&view, cx).is_empty());
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+    // Typing goes to the list again.
+    cx.simulate_keystrokes("a");
+    cx.run_until_parked();
+    assert_eq!(selected(&view, cx), [1]);
+}
+
+#[gpui::test]
+fn about_page_has_links(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    view.update(cx, |this, cx| {
+        this.settings_view.category = settings_page::Category::About;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    click(cx, "link GitHub");
+    assert_eq!(
+        cx.opened_url().as_deref(),
+        Some("https://github.com/usrutils/usrfm")
+    );
+}
+
+#[gpui::test]
+fn file_types_get_own_names(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    view.update(cx, |this, cx| {
+        this.settings_view.category = settings_page::Category::Files;
+        cx.notify();
+    });
+    // High enough to show the whole page.
+    cx.simulate_resize(gpui::size(px(1200.), px(1800.)));
+    cx.run_until_parked();
+    click(cx, "field type extensions");
+    cx.simulate_input("xyz, .ABC");
+    click(cx, "field type name");
+    cx.simulate_input("My notes");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    let names = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |this, _| this.settings.types.names.clone())
+    };
+    assert_eq!(names(cx)["abc"], "My notes");
+    click(cx, "remove type abc");
+    assert_eq!(names(cx).into_keys().collect::<Vec<_>>(), ["xyz"]);
+}

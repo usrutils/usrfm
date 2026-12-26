@@ -17,14 +17,19 @@ pub enum Field {
     /// File types and command of a program that is not in the list yet.
     Extensions,
     Program,
+    /// Extensions and name of an own file type.
+    TypeExtensions,
+    TypeName,
 }
 
 impl Field {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 6] = [
         Self::Accent,
         Self::Terminal,
         Self::Extensions,
         Self::Program,
+        Self::TypeExtensions,
+        Self::TypeName,
     ];
 
     fn placeholder(self) -> &'static str {
@@ -33,6 +38,8 @@ impl Field {
             Self::Terminal => "Automatic",
             Self::Extensions => "png, jpg",
             Self::Program => "gimp --new-instance",
+            Self::TypeExtensions => "xyz",
+            Self::TypeName => "My file type",
         }
     }
 
@@ -42,6 +49,8 @@ impl Field {
             Self::Terminal => "field terminal",
             Self::Extensions => "field extensions",
             Self::Program => "field program",
+            Self::TypeExtensions => "field type extensions",
+            Self::TypeName => "field type name",
         }
     }
 
@@ -49,7 +58,7 @@ impl Field {
         match self {
             Self::Accent => settings.appearance.accent.clone().unwrap_or_default(),
             Self::Terminal => join_command(&settings.open.terminal),
-            Self::Extensions | Self::Program => String::new(),
+            _ => String::new(),
         }
     }
 
@@ -58,7 +67,7 @@ impl Field {
         match self {
             Self::Accent => read_accent(text).as_ref() == Some(&settings.appearance.accent),
             Self::Terminal => split_command(text) == settings.open.terminal,
-            Self::Extensions | Self::Program => true,
+            _ => true,
         }
     }
 }
@@ -82,6 +91,14 @@ impl TextField {
             cx.subscribe(&input, |this, _, event, cx| {
                 if *event == InputEvent::Submit {
                     this.add_program(cx);
+                }
+            })
+            .detach();
+        }
+        if matches!(field, Field::TypeExtensions | Field::TypeName) {
+            cx.subscribe(&input, |this, _, event, cx| {
+                if *event == InputEvent::Submit {
+                    this.add_type(cx);
                 }
             })
             .detach();
@@ -132,7 +149,7 @@ impl Explorer {
             Field::Terminal => {
                 self.change(|settings| settings.open.terminal = split_command(&text), cx);
             }
-            Field::Extensions | Field::Program => cx.notify(),
+            _ => cx.notify(),
         }
     }
 

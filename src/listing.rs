@@ -40,30 +40,33 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for item in fs::read_dir(dir)? {
         let item = item?;
-        let path = item.path();
-        // Follows links. A broken link is still listed, with what the link itself says.
-        let meta = fs::metadata(&path).or_else(|_| item.metadata()).ok();
-        let is_dir = meta.as_ref().is_some_and(fs::Metadata::is_dir);
-        entries.push(Entry {
-            name: item.file_name(),
-            is_dir,
-            is_hidden: is_hidden(&item),
-            size: meta.as_ref().filter(|_| !is_dir).map(fs::Metadata::len),
-            modified: meta.as_ref().and_then(|meta| meta.modified().ok()),
-            created: meta.as_ref().and_then(|meta| meta.created().ok()),
-            opened: meta.as_ref().and_then(|meta| meta.accessed().ok()),
-            mode: meta.as_ref().and_then(mode),
-            owner: meta.as_ref().and_then(owner),
-            target: item
-                .file_type()
-                .is_ok_and(|kind| kind.is_symlink())
-                .then(|| fs::read_link(&path).ok())
-                .flatten(),
-            path,
-        });
+        let link = item.file_type().is_ok_and(|kind| kind.is_symlink());
+        entries.push(entry(item.path(), item.file_name(), is_hidden(&item), link));
     }
     entries.sort_by(compare);
     Ok(entries)
+}
+
+/// Reads what is shown about one file.
+pub fn entry(path: PathBuf, name: OsString, is_hidden: bool, is_link: bool) -> Entry {
+    // Follows links. A broken link is still listed, with what the link itself says.
+    let meta = fs::metadata(&path)
+        .or_else(|_| fs::symlink_metadata(&path))
+        .ok();
+    let is_dir = meta.as_ref().is_some_and(fs::Metadata::is_dir);
+    Entry {
+        name,
+        is_dir,
+        is_hidden,
+        size: meta.as_ref().filter(|_| !is_dir).map(fs::Metadata::len),
+        modified: meta.as_ref().and_then(|meta| meta.modified().ok()),
+        created: meta.as_ref().and_then(|meta| meta.created().ok()),
+        opened: meta.as_ref().and_then(|meta| meta.accessed().ok()),
+        mode: meta.as_ref().and_then(mode),
+        owner: meta.as_ref().and_then(owner),
+        target: is_link.then(|| fs::read_link(&path).ok()).flatten(),
+        path,
+    }
 }
 
 #[cfg(unix)]
@@ -86,7 +89,7 @@ fn owner(_: &fs::Metadata) -> Option<u32> {
     None
 }
 
-fn is_hidden(item: &fs::DirEntry) -> bool {
+pub fn is_hidden(item: &fs::DirEntry) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

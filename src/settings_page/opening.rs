@@ -108,14 +108,16 @@ impl Explorer {
         }
         let pick = {
             let (this, extension) = (this.clone(), extension.clone());
-            move |_: &mut Window, cx: &mut App| {
+            move |window: &mut Window, cx: &mut App| {
                 let extension = extension.clone();
                 let set = move |this: &mut Self, file: PathBuf, cx: &mut Context<Self>| {
                     let command = vec![file.to_string_lossy().into_owned()];
                     this.choose_program(extension.as_deref(), command, cx);
                 };
-                this.update(cx, |this, cx| this.pick(false, "Use this program", set, cx))
-                    .ok();
+                this.update(cx, |this, cx| {
+                    this.pick(false, "Use this program", set, window, cx)
+                })
+                .ok();
             }
         };
         let type_it = move |_: &mut Window, cx: &mut App| {
@@ -351,11 +353,11 @@ impl Explorer {
                 )
                 .child(
                     keyboard(button("Choose folder…", theme), theme).on_click(cx.listener(
-                        |this, _, _, cx| {
+                        |this, _, window, cx| {
                             let set = |this: &mut Self, folder: PathBuf, cx: &mut Context<Self>| {
                                 this.change(|settings| settings.start.folder = Some(folder), cx);
                             };
-                            this.pick(true, "Start here", set, cx);
+                            this.pick(true, "Start here", set, window, cx);
                         },
                     )),
                 );

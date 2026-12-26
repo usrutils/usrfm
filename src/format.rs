@@ -101,15 +101,6 @@ pub fn permissions(mode: u32) -> String {
         .collect()
 }
 
-/// What a file is, from its name.
-pub fn kind(name: &std::path::Path, is_dir: bool) -> String {
-    match name.extension() {
-        _ if is_dir => "Folder".into(),
-        Some(extension) => format!("{} file", extension.to_string_lossy().to_uppercase()),
-        None => "File".into(),
-    }
-}
-
 pub fn date(time: SystemTime) -> String {
     Timestamp::try_from(time)
         .map(|t| {

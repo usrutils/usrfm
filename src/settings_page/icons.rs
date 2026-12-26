@@ -173,9 +173,11 @@ impl Explorer {
     /// Where the own pack is and what usrfm found in it.
     fn own_pack(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let picker = |name: &'static str, folder: bool, cx: &mut Context<Self>| {
-            keyboard(button(name, theme), theme).on_click(cx.listener(move |this, _, _, cx| {
-                this.pick(folder, "Use as icon pack", Self::choose_custom, cx);
-            }))
+            keyboard(button(name, theme), theme).on_click(cx.listener(
+                move |this, _, window, cx| {
+                    this.pick(folder, "Use as icon pack", Self::choose_custom, window, cx);
+                },
+            ))
         };
         let buttons = div()
             .flex()

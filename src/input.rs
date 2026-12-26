@@ -165,6 +165,23 @@ impl Input {
         &self.text
     }
 
+    /// Tab stops here. The box around the field must not track the same focus, or Shift+Tab
+    /// only goes from the field to its box.
+    pub fn tab_stop(mut self) -> Self {
+        self.focus = self.focus.tab_index(0).tab_stop(true);
+        self
+    }
+
+    /// Replaces everything, for example with a suggestion.
+    pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        self.text = text.into();
+        self.marked = None;
+        self.error = false;
+        self.anchor = self.text.len();
+        self.cursor = self.text.len();
+        cx.notify();
+    }
+
     pub fn select_all_text(&mut self, cx: &mut Context<Self>) {
         self.anchor = 0;
         self.cursor = self.text.len();

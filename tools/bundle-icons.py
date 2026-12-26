@@ -31,7 +31,7 @@ PACKS = {
          "folder": "folder-01", "file": "file-01", "back": "arrow-left-01 arrow-left-02",
          "forward": "arrow-right-01 arrow-right-02", "up": "arrow-up-01 arrow-up-02",
          "check": "tick-02", "chevron": "arrow-right-01", "settings": "settings-01",
-         "hidden": "view-off view-off-slash", "visible": "view eye",
+         "hidden": "view-off-slash view-off", "visible": "view eye",
          "copy": "copy-01", "terminal": "computer-terminal-01", "window": "browser", "menu": "menu-01"}),
     "iconaut": ("Iconaut", "Iconaut", "MIT", "https://www.iconaut.design/icons",
         [("Line", "*"), ("Duotone", "*-duotone"), ("Filled", "*-solid")], {}),
@@ -67,7 +67,8 @@ PACKS = {
          "home": "home", "desktop": "desktop-windows"}),
     "qlementine-icons": ("Qlementine", "Olivier Cléro", "MIT",
         "https://github.com/oclero/qlementine-icons",
-        [("Line", "*-16")], {"code": "file-script", "disk": "hdd", "usb": "usb-key", "music": "music-score", "menu": "menu-burger"}),
+        [("Line", "*-16")], {"code": "file-script", "disk": "hdd", "usb": "usb-key", "music": "music-score", "menu": "menu-burger",
+         "hidden": "eye-crossed"}),
     "pixelarticons": ("Pixelarticons", "Gerrit Halfmann", "MIT", "https://pixelarticons.com",
         [("Pixel", "*")], {"documents": "file-alt", "text": "file-alt", "disk": "server", "window": "app-windows"}),
 }

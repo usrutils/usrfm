@@ -29,7 +29,16 @@ static LOGO_ON_DARK: LazyLock<Arc<Image>> =
 static LOGO_ON_LIGHT: LazyLock<Arc<Image>> =
     LazyLock::new(|| svg_image(include_bytes!("../assets/logo/usrfm-lockup-on-light.svg")));
 
-fn svg_image(bytes: &[u8]) -> Arc<Image> {
+/// The logo in colors that fit the theme.
+pub fn usrfm_logo(theme: Theme) -> &'static Arc<Image> {
+    if theme.dark {
+        &LOGO_ON_DARK
+    } else {
+        &LOGO_ON_LIGHT
+    }
+}
+
+pub fn svg_image(bytes: &[u8]) -> Arc<Image> {
     Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec()))
 }
 
@@ -63,11 +72,7 @@ impl Explorer {
     ) -> impl IntoElement + use<> {
         let hidden = self.settings.show_hidden;
         let eye = if hidden { Icon::Visible } else { Icon::Hidden };
-        let logo = if theme.dark {
-            &LOGO_ON_DARK
-        } else {
-            &LOGO_ON_LIGHT
-        };
+        let logo = usrfm_logo(theme);
         div()
             .id("title bar")
             .h(px(52.))
@@ -108,6 +113,17 @@ impl Explorer {
                     .on_click(cx.listener(|this, _, window, cx| this.go_up(&GoUp, window, cx))),
             )
             .child(self.path_bar(theme, cx))
+            .child(
+                self.tool(
+                    "search",
+                    Icon::Search,
+                    matches!(self.page, Page::Folder(_)),
+                    theme,
+                )
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.open_search(&StartSearch, window, cx);
+                })),
+            )
             .child(self.tool("hidden", eye, true, theme).on_click(cx.listener(
                 |this, _, window, cx| {
                     this.toggle_hidden(&ToggleHidden, window, cx);

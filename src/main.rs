@@ -7,6 +7,7 @@ mod actions;
 mod apps;
 mod custom_menu;
 mod explorer;
+mod finder;
 mod folder_size;
 mod format;
 mod frame;
@@ -14,18 +15,23 @@ mod icon;
 mod input;
 mod keymap;
 mod keymap_page;
+mod kinds;
 mod launch;
 mod listing;
 mod menu;
+mod menu_files;
 mod motion;
 mod overrides;
+mod path_dialog;
 mod paths;
 mod places;
+mod root;
 mod settings;
 mod settings_page;
 mod state;
 mod theme;
 mod thumbs;
+mod typing;
 mod widgets;
 mod window;
 mod wormhole;
@@ -37,7 +43,12 @@ use explorer::Page;
 use gpui::App;
 
 fn main() {
+    root::take_display();
     let start = match std::env::args_os().nth(1).map(PathBuf::from) {
+        // `take_display` reads these.
+        Some(option) if option.as_os_str() == root::OPTION => std::env::args_os()
+            .last()
+            .map(|dir| Page::Folder(dir.into())),
         Some(option) if option.as_os_str() == "--settings" => Some(Page::Settings),
         Some(path) => Some(Page::Folder(std::path::absolute(&path).unwrap_or(path))),
         None => None,

@@ -49,7 +49,7 @@ These are the most important ones. The keymap page lists all of them, records ne
 
 ## Right-click menu
 
-Every entry is a file in the `context-menu` folder next to `settings.toml`, including the standard ones. A folder in there becomes a submenu, and a number at the start of a name sets the order. This one resizes images with ImageMagick:
+You can change the menu in the settings under **Right-click menu**, or by hand. Every entry is a file in the `context-menu` folder next to `settings.toml`, including the standard ones. A folder in there becomes a submenu, and a number at the start of a name sets the order. This one resizes images with ImageMagick:
 
 ```toml
 # context-menu/Images/10-resize.toml

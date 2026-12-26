@@ -5,12 +5,15 @@
 //!
 //! Changes show at once in the window, but only the Save button writes them.
 
+mod about;
 mod appearance;
 mod fields;
 mod icons;
+pub mod menu_editor;
 mod opening;
 mod sidebar;
 mod slider;
+mod types;
 
 use std::cell::Cell;
 use std::path::PathBuf;
@@ -18,8 +21,8 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity, FontWeight, KeyDownEvent,
-    PathPromptOptions, Pixels, Stateful, Subscription, Window, canvas, div, prelude::*, px,
+    AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity, FontWeight, KeyDownEvent, Pixels,
+    Stateful, Subscription, Window, canvas, div, prelude::*, px,
 };
 
 use crate::apps::{self, App as Program};
@@ -28,6 +31,7 @@ use crate::format;
 use crate::icon::{Icon, IconSet, installed_themes};
 use crate::keymap_page::{Changed, KeymapPage};
 use crate::motion::fade_in;
+use crate::path_dialog::Wanted;
 use crate::settings::{Settings, Unit, Units, View as FolderView};
 use crate::theme::Theme;
 use crate::widgets::{
@@ -35,17 +39,13 @@ use crate::widgets::{
     setting_row, settings_panel, switch, wide_setting,
 };
 use fields::{Field, TextField};
+use menu_editor::MenuEditor;
 use opening::NewProgram;
 pub use slider::Slider;
 
 /// Below this width of the page the categories are a row on top.
 const NARROW: Pixels = px(640.);
 const CONTENT: f32 = 720.;
-
-const EXAMPLE: &str = r#"name = "Resize to 50 %"
-command = ["magick", "mogrify", "-resize", "50%", "{paths}"]
-show_for = "files"
-extensions = ["png", "jpg"]"#;
 
 macro_rules! categories {
     ($first:ident $first_name:literal $first_icon:ident,
@@ -77,6 +77,7 @@ categories! {
     Keymap "Keymap" Text,
     Menu "Right-click menu" Menu,
     File "Settings file" Code,
+    About "About" Info,
 }
 
 /// What the page remembers while the window is open.
@@ -97,6 +98,8 @@ pub struct View {
     new_program: NewProgram,
     keymap: Entity<KeymapPage>,
     _keymap_changes: Subscription,
+    pub menu: Entity<MenuEditor>,
+    _menu_changes: Subscription,
 }
 
 impl View {
@@ -121,6 +124,11 @@ impl View {
         let changes = cx.subscribe(&keymap, |this, _, event: &Changed, cx| {
             this.change(|settings| settings.keymap = event.0.clone(), cx);
         });
+        let menu = cx.new(MenuEditor::new);
+        let menu_changes = cx.subscribe(&menu, |this, _, event, cx| match event {
+            menu_editor::Event::Changed => this.load_menu(cx),
+            menu_editor::Event::Failed(problem) => this.report(problem.clone(), cx),
+        });
         Self {
             category: Category::default(),
             problem: None,
@@ -133,6 +141,8 @@ impl View {
             new_program: NewProgram::default(),
             keymap,
             _keymap_changes: changes,
+            menu,
+            _menu_changes: menu_changes,
         }
     }
 }
@@ -171,42 +181,40 @@ impl Explorer {
         cx.notify();
     }
 
-    /// Opens the folder or file picker of the system and hands the answer to `set`.
+    /// Asks for a folder or file and hands the answer to `set`.
     fn pick(
         &mut self,
         folder: bool,
-        prompt: &'static str,
+        button: &'static str,
         set: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.settings_view.problem = None;
-        cx.notify();
-        let picked = cx.prompt_for_paths(PathPromptOptions {
+        let wanted = Wanted {
+            title: if folder {
+                "Choose a folder"
+            } else {
+                "Choose a file"
+            },
+            button,
             files: !folder,
-            directories: folder,
-            multiple: false,
-            prompt: Some(prompt.into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let picked = picked.await;
-            this.update(cx, |this, cx| match picked {
-                Ok(Ok(Some(mut paths))) if !paths.is_empty() => {
-                    set(this, paths.swap_remove(0), cx);
-                }
-                Ok(Err(error)) => {
-                    this.settings_problem(format!("Cannot open the picker: {error}"), cx);
-                }
-                _ => {}
-            })
-            .ok();
-        })
-        .detach();
+        };
+        let set = |this: &mut Self, path, _: &mut Window, cx: &mut Context<Self>| {
+            set(this, path, cx);
+        };
+        self.ask_path(wanted, std::env::home_dir(), set, window, cx);
     }
 
     fn copy_settings_path(&mut self, cx: &mut Context<Self>) {
         let Some(paths) = &self.paths else { return };
         let path = paths.settings.display().to_string();
         cx.write_to_clipboard(ClipboardItem::new_string(path));
+        self.show_copied(cx);
+    }
+
+    /// The copy button says "Copied" for a moment.
+    fn show_copied(&mut self, cx: &mut Context<Self>) {
         self.settings_view.copied = true;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -262,6 +270,7 @@ impl Explorer {
             Category::Keymap => Vec::new(),
             Category::Menu => self.menu_settings(narrow, theme, cx),
             Category::File => self.settings_file(theme, cx),
+            Category::About => self.about(theme, cx),
         };
         let content = div()
             .w_full()
@@ -293,6 +302,9 @@ impl Explorer {
             .p(px(if narrow { 20. } else { 24. }))
             .flex()
             .flex_col()
+            .when(open == Category::Menu, |body| {
+                body.track_scroll(&self.settings_view.menu.read(cx).scroll)
+            })
             .child(fade_in(content, ("category", open as usize)));
         div()
             .relative()
@@ -633,64 +645,44 @@ impl Explorer {
         vec![
             settings_panel(rows, theme).into_any_element(),
             settings_panel(sizes, theme).into_any_element(),
+            settings_panel(self.type_settings(narrow, theme, cx), theme).into_any_element(),
         ]
     }
 
     fn menu_settings(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let block = || div().p(px(16.)).flex().flex_col().gap(px(12.));
-        let dir = self.paths.as_ref().map(|paths| {
-            code_block(paths.context_menu.display().to_string(), theme).into_any_element()
-        });
-        let folder = block()
+        let Some(paths) = &self.paths else {
+            let text = "This system has no folder for settings, so the menu cannot be changed.";
+            return vec![crate::widgets::problem(text.into(), theme).into_any_element()];
+        };
+        let editor = self.settings_view.menu.clone();
+        let icons = self.icons.clone();
+        editor.update(cx, |editor, _| editor.prepare(icons, narrow));
+        let path = mono(paths.context_menu.display().to_string())
+            .text_size(px(12.))
+            .text_color(theme.muted)
+            .truncate();
+        let folder = div()
+            .flex()
+            .items_center()
+            .gap(px(24.))
+            .px(px(16.))
             .child(
                 div()
+                    .flex_1()
+                    .min_w_0()
                     .flex()
-                    .items_center()
-                    .gap(px(24.))
-                    .child(setting_label(
-                        "Your own entries",
-                        "Every .toml file in this folder is an entry, every folder a submenu. The names of the \
-                         files set the order.",
-                        theme.muted,
-                    ))
-                    .child(
-                        keyboard(button("Open folder", theme), theme)
-                            .on_click(cx.listener(|this, _, _, cx| this.open_menu_folder(cx))),
-                    ),
+                    .flex_col()
+                    .gap(px(3.))
+                    .text_size(px(12.))
+                    .text_color(theme.muted)
+                    .child("Every entry is a file, so you can also edit the menu by hand.")
+                    .child(path),
             )
-            .children(dir);
-
-        let words = [
-            ("{path}", "The first selected item"),
-            ("{paths}", "All selected items, each as its own argument"),
-            ("{dir}", "The folder that is open"),
-        ];
-        let words = words.map(|(word, meaning)| {
-            div()
-                .flex()
-                .gap(px(16.))
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .child(mono(word).w(px(64.)).flex_none())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_color(theme.muted)
-                        .child(meaning),
-                )
-        });
-        let example = block()
-            .child(setting_label(
-                "Example",
-                "A file called resize.toml. show_for and extensions are optional and limit where \
-                 the entry shows up.",
-                theme.muted,
-            ))
-            .child(code_block(EXAMPLE, theme).when(narrow, |code| code.text_size(px(11.))))
-            .child(div().flex().flex_col().gap(px(6.)).children(words));
-        let rows = vec![folder.into_any_element(), example.into_any_element()];
-        vec![settings_panel(rows, theme).into_any_element()]
+            .child(
+                keyboard(button("Open folder", theme), theme)
+                    .on_click(cx.listener(|this, _, _, cx| this.open_menu_folder(cx))),
+            );
+        vec![editor.into_any_element(), folder.into_any_element()]
     }
 
     fn settings_file(&self, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {

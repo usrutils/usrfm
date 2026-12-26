@@ -11,9 +11,9 @@ use std::time::{Duration, Instant};
 use fast_qr::qr::QRBuilder;
 use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardItem, Context, Div, Entity, EventEmitter,
-    FocusHandle, Focusable, FontWeight, KeyDownEvent, PathPromptOptions, Pixels, SharedString,
-    Stateful, Subscription, Task, Transformation, Window, black, canvas, div, fill, percentage,
-    point, prelude::*, px, size, svg, white,
+    FocusHandle, Focusable, FontWeight, KeyDownEvent, Pixels, SharedString, Stateful, Subscription,
+    Task, Transformation, Window, black, canvas, div, fill, percentage, point, prelude::*, px,
+    size, svg, white,
 };
 
 use crate::format;
@@ -38,6 +38,8 @@ pub enum PanelEvent {
     Close,
     /// The user chose the servers. Save these settings.
     Settings(settings::Wormhole),
+    /// The user wants another folder than the open one. Answer with `accept`.
+    AskFolder,
     /// Show this file in its folder.
     Show(PathBuf),
 }
@@ -354,43 +356,18 @@ impl WormholePanel {
         }
     }
 
-    fn accept(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
-        if let Some(transfer) = &self.transfer {
+    pub fn accept(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        // The other side may have given up while the user was choosing.
+        if let Some(transfer) = self
+            .transfer
+            .as_ref()
+            .filter(|_| matches!(self.stage, Stage::Offered))
+        {
             transfer.accept(dir);
             self.problem = None;
             self.stage = Stage::Connected;
             cx.notify();
         }
-    }
-
-    fn pick_folder(&mut self, cx: &mut Context<Self>) {
-        // GPUI cannot tell the picker where to start.
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some("Save here".into()),
-        });
-        cx.spawn(async move |this, cx| {
-            let picked = picked.await;
-            this.update(cx, |this, cx| {
-                if !matches!(this.stage, Stage::Offered) {
-                    return;
-                }
-                match picked {
-                    Ok(Ok(Some(mut dirs))) if !dirs.is_empty() => {
-                        this.accept(dirs.swap_remove(0), cx);
-                    }
-                    Ok(Err(error)) => {
-                        this.problem = Some(format!("Cannot open the folder picker: {error}"));
-                        cx.notify();
-                    }
-                    _ => {}
-                }
-            })
-            .ok();
-        })
-        .detach();
     }
 
     fn decline(&mut self, cx: &mut Context<Self>) {
@@ -725,7 +702,7 @@ impl WormholePanel {
                     .child(div().flex_1())
                     .child(
                         button("Other folder…", theme)
-                            .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
+                            .on_click(cx.listener(|_, _, _, cx| cx.emit(PanelEvent::AskFolder))),
                     )
                     .child(
                         primary("Save", theme).on_click(

@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{
     Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, MouseButton, MouseMoveEvent,
-    NavigationDirection, Pixels, ScrollStrategy, SharedString, Subscription,
+    NavigationDirection, Pixels, ScrollStrategy, SharedString, Subscription, Task,
     UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
@@ -22,20 +22,23 @@ use crate::actions::*;
 use crate::custom_menu::Node;
 use crate::folder_size::folder_size;
 use crate::frame::{frame, rounding};
-use crate::icon::{IconSet, Pack, bundled};
+use crate::icon::{Icon, IconSet, Pack, bundled};
 use crate::input::{Input, InputEvent};
 use crate::keymap::{self, first_key};
 use crate::listing::{self, Entry};
 use crate::menu::Menu;
 use crate::motion::fade_in;
 use crate::overrides::Overrides;
+use crate::path_dialog::{PathDialog, PathDialogEvent, Wanted};
 use crate::paths::Paths;
 use crate::places::{Disk, Place, disks, user_folders};
+use crate::root;
 use crate::settings::{self, Settings, StartPage, View};
 use crate::settings_page::{self, Slider};
 use crate::state::State;
 use crate::theme::{self, SANS, Theme};
 use crate::thumbs::Thumbs;
+use crate::typing::Typing;
 use crate::wormhole_panel::WormholePanel;
 
 /// Binds the keys of the settings. Text fields and menus keep their own keys.
@@ -67,6 +70,8 @@ pub struct Explorer {
     /// How many of `entries` belong to the folder itself. After them come those of folders that
     /// are opened in place.
     top: usize,
+    /// How many entries after `top` were found below this folder.
+    found: Option<usize>,
     expanded: HashMap<PathBuf, Range<usize>>,
     /// For each of `shown`: inside how many opened folders it is.
     depths: Vec<usize>,
@@ -107,6 +112,13 @@ pub struct Explorer {
     resizing: Option<Resize>,
     /// Open while the path is edited.
     address: Option<(Entity<Input>, Subscription)>,
+    search: Option<Search>,
+    typing: Typing,
+    typed_misses: bool,
+    typing_ends: Option<Task<()>>,
+    /// The dialog that asks for a folder or file, and what to do with the answer.
+    path_dialog: Option<(Entity<PathDialog>, Subscription)>,
+    path_answer: Option<PathAnswer>,
     menu: Option<(Entity<Menu>, Subscription)>,
     menu_nodes: Vec<Node>,
     wormhole: Option<(Entity<WormholePanel>, Subscription)>,
@@ -150,6 +162,7 @@ impl Explorer {
         };
         theme::choose(&settings.appearance);
         crate::format::choose_sizes(settings.sizes);
+        crate::kinds::choose(settings.types.clone());
         // Tests look at the window at once.
         cx.set_reduce_motion(cfg!(test) || !settings.appearance.animations);
         for problem in bind_keys(&settings.keymap, cx) {
@@ -164,6 +177,7 @@ impl Explorer {
             entries: Vec::new(),
             shown: Vec::new(),
             top: 0,
+            found: None,
             expanded: HashMap::new(),
             depths: Vec::new(),
             hidden: 0,
@@ -191,6 +205,12 @@ impl Explorer {
             list_width: px(900.),
             resizing: None,
             address: None,
+            search: None,
+            typing: Typing::default(),
+            typed_misses: false,
+            typing_ends: None,
+            path_dialog: None,
+            path_answer: None,
             menu: None,
             menu_nodes: Vec::new(),
             wormhole: None,
@@ -263,6 +283,9 @@ impl Explorer {
         self.entries.clear();
         self.shown.clear();
         self.top = 0;
+        self.found = None;
+        self.search = None;
+        self.typing.stop();
         self.expanded.clear();
         self.depths.clear();
         self.hidden = 0;
@@ -317,6 +340,7 @@ impl Explorer {
                     .chain(this.select_path.take())
                     .collect();
                 this.expanded.clear();
+                this.found = None;
                 this.facts.clear();
                 this.is_locked = false;
                 match result {
@@ -352,6 +376,7 @@ impl Explorer {
                 }
                 this.add_up_folders(false, cx);
                 this.read_facts(cx);
+                this.search_again(cx);
                 cx.notify();
             })
             .ok();
@@ -447,6 +472,45 @@ impl Explorer {
             .ok();
         })
         .detach();
+    }
+
+    /// Asks for a folder or file in a dialog of usrfm.
+    pub fn ask_path(
+        &mut self,
+        wanted: Wanted,
+        start: Option<PathBuf>,
+        then: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let start = start.or_else(|| self.dir()).or_else(std::env::home_dir);
+        let places = self
+            .folders
+            .iter()
+            .map(|place| (place.name.into(), place.path.clone(), place.icon));
+        let disks = self
+            .disks
+            .iter()
+            .map(|disk| (disk.name.clone().into(), disk.path.clone(), Icon::Disk));
+        let places = places.chain(disks).collect();
+        let (icons, hidden) = (self.icons.clone(), self.settings.show_hidden);
+        let dialog = cx.new(|cx| {
+            let start = start.unwrap_or_else(|| "/".into());
+            PathDialog::new(wanted, start, places, hidden, icons, window, cx)
+        });
+        let before = window.focused(cx);
+        let events = cx.subscribe_in(&dialog, window, move |this, _, event, window, cx| {
+            this.path_dialog = None;
+            let then = this.path_answer.take();
+            window.focus(before.as_ref().unwrap_or(&this.focus), cx);
+            if let (PathDialogEvent::Chosen(path), Some(then)) = (event, then) {
+                then(this, path.clone(), window, cx);
+            }
+            cx.notify();
+        });
+        self.path_dialog = Some((dialog, events));
+        self.path_answer = Some(Box::new(then));
+        cx.notify();
     }
 
     // Address
@@ -770,6 +834,10 @@ impl Explorer {
         if old.sizes != self.settings.sizes {
             crate::format::choose_sizes(self.settings.sizes);
         }
+        if old.types != self.settings.types {
+            crate::kinds::choose(self.settings.types.clone());
+            self.filter();
+        }
         if old.show_hidden != self.settings.show_hidden
             || (old.columns.sort, old.columns.descending)
                 != (self.settings.columns.sort, self.settings.columns.descending)
@@ -843,13 +911,19 @@ mod computer;
 mod explorer_menu;
 #[path = "files.rs"]
 mod files;
+#[path = "search.rs"]
+mod search;
 #[path = "tree.rs"]
 mod tree;
 #[path = "view.rs"]
 mod view;
 
 use files::{Pictures, Press, Resize};
+use search::Search;
 use tree::{Fact, reason};
+pub use view::{svg_image, usrfm_logo};
+
+type PathAnswer = Box<dyn FnOnce(&mut Explorer, PathBuf, &mut Window, &mut Context<Explorer>)>;
 
 /// User names by number, for the owner column.
 fn owners() -> HashMap<u32, String> {
@@ -903,6 +977,8 @@ impl Render for Explorer {
                     crate::window::open_window(this.dir().map(Page::Folder), cx);
                 }))
                 .on_action(cx.listener(Self::edit_address))
+                .on_action(cx.listener(Self::open_search))
+                .on_key_down(cx.listener(Self::type_to_select))
                 // Elsewhere these keys belong to the controls of the page.
                 .when(matches!(self.page, Page::Folder(_)), |content| {
                     content
@@ -1023,6 +1099,9 @@ impl Render for Explorer {
                 .font_family(SANS)
                 .text_size(px(self.settings.appearance.font_size))
                 .child(self.title_bar(theme, window, cx))
+                .when(root::is_root(), |content| {
+                    content.child(root::banner(theme))
+                })
                 .child(
                     div()
                         .flex_1()
@@ -1064,13 +1143,14 @@ impl Render for Explorer {
             .relative()
             .size_full()
             .child(content)
-            .children(self.wormhole.as_ref().map(|(panel, _)| panel.clone()));
+            .children(self.wormhole.as_ref().map(|(panel, _)| panel.clone()))
+            .children(self.path_dialog.as_ref().map(|(dialog, _)| dialog.clone()));
         frame(content, theme, window)
     }
 }
 
 /// What was typed into the address bar: `~`, relative paths and quotes around it are fine.
-fn typed_path(text: &str, base: Option<&Path>, home: Option<&Path>) -> PathBuf {
+pub fn typed_path(text: &str, base: Option<&Path>, home: Option<&Path>) -> PathBuf {
     let text = text.trim();
     let quoted = |mark: char| text.strip_prefix(mark)?.strip_suffix(mark);
     let text = quoted('"').or_else(|| quoted('\'')).unwrap_or(text);

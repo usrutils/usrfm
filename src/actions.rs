@@ -13,6 +13,7 @@ actions!(
         GoUp,
         GoToMyPc,
         EditAddress,
+        StartSearch,
         Refresh,
         Open,
         OpenTerminal,
@@ -73,6 +74,7 @@ commands! {
         GoUp "up" "Parent folder",
         GoToMyPc "my-pc" "My PC",
         EditAddress "address" "Edit address",
+        StartSearch "search" "Search",
         Refresh "refresh" "Refresh",
     }
     "Files" {

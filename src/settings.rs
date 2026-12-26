@@ -33,6 +33,7 @@ pub struct Settings {
     /// Remember the view of each folder. `view` is for the others.
     pub view_per_folder: bool,
     pub sizes: Sizes,
+    pub types: Types,
     pub computer: Computer,
     pub sidebar: Sidebar,
     pub start: Start,
@@ -159,6 +160,27 @@ impl Column {
         let unix = |column: &Self| cfg!(unix) || !matches!(column, Self::Owner | Self::Permissions);
         Self::ALL.into_iter().filter(unix)
     }
+}
+
+/// What the types of files are called.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Types {
+    pub style: TypeNames,
+    /// Own names by extension in lower case.
+    pub names: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TypeNames {
+    /// Image
+    #[default]
+    Simple,
+    /// PNG image
+    Detailed,
+    /// PNG file
+    Extension,
 }
 
 /// How file sizes are written.
@@ -308,6 +330,7 @@ impl Default for Settings {
             columns: Columns::default(),
             view_per_folder: true,
             sizes: Sizes::default(),
+            types: Types::default(),
             computer: Computer::default(),
             sidebar: Sidebar::default(),
             start: Start::default(),
