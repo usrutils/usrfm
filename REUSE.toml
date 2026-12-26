@@ -159,3 +159,36 @@ path = ["vendor/gpui_platform_linux/**", "vendor/gpui_platform_linux.patch"]
 precedence = "override"
 SPDX-FileCopyrightText = "Zed Industries, Inc."
 SPDX-License-Identifier = "Apache-2.0"
+
+# The website
+
+[[annotations]]
+path = ["docs/assets/usrfm-*.svg"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Arne K."
+SPDX-License-Identifier = "LicenseRef-usrfm-Brand"
+
+[[annotations]]
+path = ["docs/assets/img/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Arne K."
+SPDX-License-Identifier = "CC-BY-NC-4.0"
+
+[[annotations]]
+path = ["docs/assets/fonts/Hack-*.woff2", "docs/assets/fonts/licenses/Hack-LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2018 Source Foundry Authors", "2003 Bitstream, Inc."]
+SPDX-License-Identifier = "LicenseRef-Hack"
+
+[[annotations]]
+path = ["docs/assets/fonts/DejaVuSans*.woff2", "docs/assets/fonts/licenses/DejaVu-LICENSE"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2003 Bitstream, Inc.", "2006 Tavmjong Bah"]
+SPDX-License-Identifier = "LicenseRef-DejaVu"
+
+# Six icons of each pack, see the packs in assets/icons for their authors.
+[[annotations]]
+path = ["overrides/partials/icon-wall.html"]
+precedence = "override"
+SPDX-FileCopyrightText = "The authors of the icon packs"
+SPDX-License-Identifier = "MIT AND ISC AND Apache-2.0"

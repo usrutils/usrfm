@@ -1,0 +1,7 @@
+{#- SPDX-FileCopyrightText: 2026 Arne K. -#}
+{#- SPDX-License-Identifier: EUPL-1.2 -#}
+{#- The name where there is room for it, otherwise only #u. Neither has a background. -#}
+{% for theme, on in [("dark", "dark"), ("light", "light")] %}
+<img class="only-{{ theme }} logo-name" src="{{ ('assets/usrfm-lockup-on-' ~ on ~ '.svg') | url }}" alt="usrfm" width="592" height="160">
+<img class="only-{{ theme }} logo-mark" src="{{ ('assets/usrfm-mark-on-' ~ on ~ '.svg') | url }}" alt="usrfm" width="224" height="160">
+{% endfor %}

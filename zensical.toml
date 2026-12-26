@@ -1,0 +1,129 @@
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+
+[project]
+site_name = "usrfm"
+site_description = "A file manager for Linux, macOS and Windows, written in Rust"
+site_author = "Arne K."
+site_url = "https://fm.usrutils.org/"
+repo_url = "https://github.com/usrutils/usrfm"
+repo_name = "usrutils/usrfm"
+edit_uri = "edit/main/docs/"
+copyright = """
+Copyright &copy; 2026 Arne K. &middot; Code under the EUPL-1.2 &middot; Docs under <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>
+"""
+extra_css = ["stylesheets/extra.css"]
+extra_javascript = ["javascripts/site.js"]
+
+nav = [
+  { "Home" = "index.md" },
+  { "Start" = [
+    { "Install" = "guide/install.md" },
+    { "First steps" = "guide/first-steps.md" },
+    { "My PC" = "guide/my-pc.md" },
+  ] },
+  { "Files" = [
+    { "Views, columns and sorting" = "guide/files.md" },
+    { "Search and the path bar" = "guide/search.md" },
+    { "Copy, move and undo" = "guide/copy-move-undo.md" },
+    { "Archives" = "guide/archives.md" },
+    { "Preview" = "guide/preview.md" },
+    { "Properties" = "guide/properties.md" },
+    { "Send with Wormhole" = "guide/wormhole.md" },
+  ] },
+  { "Customize" = [
+    { "Sidebar" = "customize/sidebar.md" },
+    { "Right-click menu" = "customize/context-menu.md" },
+    { "Keys" = "customize/keys.md" },
+    { "Icon packs" = "icon-packs.md" },
+    { "Plugins" = "customize/plugins.md" },
+  ] },
+  { "Reference" = [
+    { "Settings file" = "reference/settings.md" },
+    { "Command line" = "reference/command-line.md" },
+    { "Files and privacy" = "reference/files.md" },
+    { "Memory and start time" = "reference/memory.md" },
+    { "Crash reports" = "reference/crash-reports.md" },
+    { "Versions" = "versions.md" },
+  ] },
+  { "Project" = [
+    { "Build and contribute" = "project/contributing.md" },
+    { "License" = "project/license.md" },
+  ] },
+]
+
+[project.extra]
+# On the first page. docs/reference/memory.md has the measurement behind it.
+start_time = "0.04 seconds"
+
+[project.theme]
+language = "en"
+custom_dir = "overrides"
+font = false
+logo = "assets/usrfm-icon-dark.svg"
+favicon = "assets/usrfm-icon-dark.svg"
+features = [
+  "announce.dismiss",
+  "content.code.annotate",
+  "content.code.copy",
+  "content.code.select",
+  "content.tabs.link",
+  "content.tooltips",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+# Dark is the default for everyone. The switch remembers the choice of the reader.
+[[project.theme.palette]]
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/usrutils/usrfm"
+
+[project.markdown_extensions.abbr]
+[project.markdown_extensions.admonition]
+[project.markdown_extensions.attr_list]
+[project.markdown_extensions.def_list]
+[project.markdown_extensions.footnotes]
+[project.markdown_extensions.md_in_html]
+[project.markdown_extensions.toc]
+permalink = true
+[project.markdown_extensions.pymdownx.betterem]
+[project.markdown_extensions.pymdownx.details]
+[project.markdown_extensions.pymdownx.emoji]
+emoji_generator = "zensical.extensions.emoji.to_svg"
+emoji_index = "zensical.extensions.emoji.twemoji"
+[project.markdown_extensions.pymdownx.highlight]
+anchor_linenums = true
+line_spans = "__span"
+pygments_lang_class = true
+[project.markdown_extensions.pymdownx.inlinehilite]
+[project.markdown_extensions.pymdownx.keys]
+[project.markdown_extensions.pymdownx.magiclink]
+[project.markdown_extensions.pymdownx.mark]
+[project.markdown_extensions.pymdownx.superfences]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" }
+]
+[project.markdown_extensions.pymdownx.tabbed]
+alternate_style = true
+combine_header_slug = true
+[project.markdown_extensions.pymdownx.tasklist]
+custom_checkbox = true

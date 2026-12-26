@@ -1,0 +1,118 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Arne K.
+ * SPDX-License-Identifier: CC-BY-NC-4.0
+ */
+
+@font-face { font-family: "Hack"; src: url("../assets/fonts/Hack-Regular.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Hack"; src: url("../assets/fonts/Hack-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "DejaVu Sans"; src: url("../assets/fonts/DejaVuSans.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "DejaVu Sans"; src: url("../assets/fonts/DejaVuSans-Bold.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "DejaVu Sans"; src: url("../assets/fonts/DejaVuSans-Oblique.woff2") format("woff2"); font-style: italic; font-weight: 400; font-display: swap; }
+/* Sized like the real ones, so text does not jump while fonts load. */
+@font-face { font-family: "DejaVu Sans Fallback"; src: local("Arial"); size-adjust: 114.78%; ascent-override: 80.87%; descent-override: 20.55%; line-gap-override: 0%; }
+@font-face { font-family: "Hack Fallback"; src: local("Courier New"); size-adjust: 100.33%; ascent-override: 92.52%; descent-override: 23.51%; line-gap-override: 0%; }
+
+:root {
+  --md-text-font: "DejaVu Sans", "DejaVu Sans Fallback";
+  --md-code-font: "Hack", "Hack Fallback";
+}
+
+/* Ink #0C0C0C, paper #E8E8E8, green #3FD15F on dark and #007A2B on light. */
+[data-md-color-scheme="default"] {
+  color-scheme: light;
+  --u-surface: #f2f2f2;
+  --u-raised: #e6e6e6;
+  --md-default-bg-color: #ffffff;
+  --md-default-bg-color--light: #ffffffb3;
+  --md-default-fg-color: #0c0c0c;
+  --md-default-fg-color--light: #595959;
+  --md-default-fg-color--lighter: #8a8a8a;
+  --md-default-fg-color--lightest: #0c0c0c14;
+  --md-primary-fg-color: #ffffff;
+  --md-primary-bg-color: #0c0c0c;
+  --md-accent-fg-color: #007a2b;
+  --md-accent-fg-color--transparent: #007a2b1a;
+  --md-accent-bg-color: #ffffff;
+  --md-typeset-color: #0c0c0c;
+  --md-typeset-a-color: #007a2b;
+  --md-code-bg-color: #f2f2f2;
+  --md-code-fg-color: #1c1c1c;
+}
+
+[data-md-color-scheme="slate"] {
+  color-scheme: dark;
+  --u-surface: #171717;
+  --u-raised: #242424;
+  --md-default-bg-color: #0c0c0c;
+  --md-default-bg-color--light: #0c0c0cb3;
+  --md-default-fg-color: #e8e8e8;
+  --md-default-fg-color--light: #a8a8a8;
+  --md-default-fg-color--lighter: #808080;
+  --md-default-fg-color--lightest: #e8e8e814;
+  --md-primary-fg-color: #0c0c0c;
+  --md-primary-bg-color: #e8e8e8;
+  --md-accent-fg-color: #3fd15f;
+  --md-accent-fg-color--transparent: #3fd15f1f;
+  --md-accent-bg-color: #0c0c0c;
+  --md-typeset-color: #e8e8e8;
+  --md-typeset-a-color: #3fd15f;
+  --md-code-bg-color: #171717;
+  --md-code-fg-color: #e0e0e0;
+}
+
+[data-md-color-scheme="default"] .only-dark,
+[data-md-color-scheme="slate"] .only-light { display: none !important; }
+
+/* Header: the logo has the name in it, so the text beside it is left out. */
+.md-header, .md-header--shadow, .md-header[data-md-state] { box-shadow: none; border: 0; background: var(--md-default-bg-color); }
+.md-header__button.md-logo { padding: 0; margin: .2rem .6rem .2rem .2rem; }
+.md-header__button.md-logo img { width: auto; height: 1.15rem; }
+/* The theme hides the logo beside the menu button. */
+@media screen and (max-width: 76.234375em) { .md-header .md-header__button.md-logo { display: block; margin-left: .4rem; } }
+.logo-mark { display: none !important; }
+@media screen and (max-width: 22em) { .md-header .logo-name { display: none !important; } [data-md-color-scheme="slate"] .md-header .logo-mark.only-dark, [data-md-color-scheme="default"] .md-header .logo-mark.only-light { display: block !important; } }
+.md-header__title .md-header__topic:first-child { opacity: 0; }
+.md-footer, .md-footer-meta, .md-tabs, .md-search__form, .md-nav__source { border: 0; box-shadow: none; }
+
+.md-typeset { font-size: .8rem; line-height: 1.65; }
+.md-typeset h1, .md-typeset h2, .md-typeset h3, .md-typeset h4 {
+  font-family: var(--md-code-font), monospace;
+  font-weight: 700;
+  color: var(--md-default-fg-color);
+}
+.md-typeset h1 { font-size: 1.6rem; line-height: 1.2; letter-spacing: -.01em; }
+.md-typeset h2 { font-size: 1.15rem; line-height: 1.3; margin-top: 2.4em; }
+.md-typeset h3 { font-size: .9rem; }
+.md-typeset code { font-size: .92em; }
+.md-content__inner { max-width: 42rem; }
+
+/* Tables: rows with a tone instead of lines. */
+.md-typeset table:not([class]) { border: 0; font-size: .72rem; border-radius: .4rem; }
+.md-typeset table:not([class]) :is(td, th) { border: 0; padding: .55em .9em; }
+.md-typeset table:not([class]) th { background: var(--u-raised); font-weight: 700; }
+.md-typeset table:not([class]) tbody tr:nth-child(odd) { background: var(--u-surface); }
+.md-typeset table:not([class]) tbody tr:hover { background: var(--u-surface); }
+.md-typeset table:not([class]) tbody tr:nth-child(even):hover { background: none; }
+.md-typeset hr { border: 0; }
+
+.md-typeset kbd { border: 0; box-shadow: none; background: var(--u-raised); color: var(--md-default-fg-color); padding: .15em .5em; border-radius: .25em; font-family: var(--md-code-font), monospace; }
+.md-typeset :is(.admonition, details) { border: 0; box-shadow: none; background: var(--u-surface); font-size: .76rem; }
+
+.shot { margin: 1.6em 0; }
+.shot img { display: block; width: 100%; height: auto; border-radius: .4rem; }
+
+:focus-visible { outline: 3px solid var(--md-accent-fg-color); outline-offset: 3px; }
+
+/* Keys and names stay in one piece. A table that is too wide scrolls. */
+.md-typeset table:not([class]) code { word-break: normal; overflow-wrap: normal; }
+.md-typeset table:not([class]) td:first-child code { white-space: nowrap; }
+/* Tables without titles */
+.md-typeset table:not([class]) thead:not(:has(th:not(:empty))) { display: none; }
+
+/* Enough contrast for code on the light gray of tables and code blocks */
+[data-md-color-scheme="default"] { --md-code-hl-keyword-color: #006624; --md-code-hl-name-color: #0c0c0c; }
+[data-md-color-scheme="default"] .highlight :is(.k, .kn, .nn, .kc, .kd) { color: #006624; }
+[data-md-color-scheme="default"] .md-typeset .headerlink { color: #6a6a6a; }
+@media (max-width: 30em) { .md-typeset table:not([class]) :is(td, th) { padding: .5em; } }
+[data-md-color-scheme="default"] .highlight :is(.nf, .ne, .nb, .nc) { color: #5b3f9e; }
+[data-md-color-scheme="default"] .highlight :is(.mi, .mf, .mh, .m) { color: #a3300f; }

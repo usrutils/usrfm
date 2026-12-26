@@ -34,7 +34,7 @@ The examples use 13.1-rwx.
 
    It downloads `SHA256SUMS` from the release and writes finished files to `target/packages`.
 7. **Update the AUR** (below).
-8. **Update Homebrew, winget and Scoop**, but only after usrfm has run on macOS and Windows. See [packaging/README.md](../packaging/README.md).
+8. **Update Homebrew, winget and Scoop**, but only after usrfm has run on macOS and Windows. See [packaging/README.md](https://github.com/usrutils/usrfm/blob/main/packaging/README.md).
 
 If the workflow fails because of a mistake in the source, correct it. As long as nothing was published, you can delete the tag and the draft and use the same version again. After that, changed code needs a new number.
 

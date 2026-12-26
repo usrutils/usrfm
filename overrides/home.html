@@ -1,0 +1,205 @@
+{#- SPDX-FileCopyrightText: 2026 Arne K. -#}
+{#- SPDX-License-Identifier: EUPL-1.2 -#}
+{% extends "main.html" %}
+
+{#- One picture for each theme. Browsers take the first format they know, and
+    a hidden lazy picture is not loaded, see site.js. -#}
+{% macro shot(name, alt, w=2312, h=1512, sizes="(min-width: 60em) 36rem, 92vw", eager=false) %}
+{% for theme in ["dark", "light"] %}
+{% set stem = "assets/img/" ~ name ~ "-" ~ theme ~ "-" %}
+{% set half = (w / 2) | round | int %}
+<picture class="only-{{ theme }}">
+{% for end in ["jxl", "avif", "webp"] %}
+<source type="image/{{ end }}" srcset="{{ (stem ~ half ~ '.' ~ end) | url }} {{ half }}w, {{ (stem ~ w ~ '.' ~ end) | url }} {{ w }}w" sizes="{{ sizes }}">
+{% endfor %}
+<img src="{{ (stem ~ half ~ '.png') | url }}" alt="{{ alt }}" width="{{ half }}" height="{{ (h / 2) | round | int }}" decoding="async" loading="lazy"{% if eager %} fetchpriority="high"{% endif %}>
+</picture>
+{% endfor %}
+{% endmacro %}
+
+{% block extrahead %}
+<link rel="stylesheet" href="{{ 'stylesheets/home.css' | url }}">
+<script>if (!matchMedia("(prefers-reduced-motion: reduce)").matches) document.documentElement.classList.add("moving")</script>
+{% endblock %}
+
+{% block container %}
+<div class="home" id="__skip" tabindex="-1">
+
+<section class="hero" data-pictures="{{ 'assets/img/' | url }}">
+  <div class="intro">
+    <h1>One fast file manager for Linux, macOS and Windows</h1>
+    <p class="lead">On Linux usrfm stays ready in the background, so a new window is on the screen in about <a class="quiet" href="{{ 'reference/memory/' | url }}">{{ config.extra.start_time }}</a>. It is written in Rust and open source under the EUPL-1.2.</p>
+    <p class="go"><a class="button" href="{{ 'guide/install/' | url }}">Install usrfm</a> <a class="quiet" href="https://github.com/usrutils/usrfm">Source code</a></p>
+  </div>
+  <div class="stage">
+    <canvas aria-hidden="true"></canvas>
+    <div class="closed">
+      {{ shot("window", "The usrfm window with a folder of pictures: the sidebar on the left, thumbnails in the middle, a preview of the picture Low tide on the right, and the open right-click menu.", sizes="(min-width: 65em) 60rem, 90vw", eager=true) }}
+    </div>
+  </div>
+</section>
+
+<section class="band views">
+  <div class="words">
+    <h2>One folder, four views</h2>
+    <p>Every folder keeps the view and the order you gave it. <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>4</kbd> switch between them, and folders in the details view open in place.</p>
+    <div class="choices" role="tablist" aria-label="Views">
+      {% for id, name in [("gallery", "Gallery"), ("grid", "Grid"), ("list", "List"), ("details", "Details")] %}
+      <button role="tab" id="view-{{ id }}" aria-controls="view-panel-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ name }}</button>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="deck">
+    {% for id, name in [("gallery", "a gallery with one large picture and a strip of thumbnails"), ("grid", "a grid of thumbnails"), ("list", "a list in columns"), ("details", "details, one row for each file with size and date")] %}
+    <div class="view{{ ' shown' if loop.first }}" id="view-panel-{{ id }}" role="tabpanel" aria-labelledby="view-{{ id }}">{{ shot("view-" ~ id, "The folder Pictures as " ~ name ~ ".", sizes="(min-width: 60em) 44rem, 90vw") }}</div>
+    {% endfor %}
+  </div>
+</section>
+
+<section class="band look">
+  <div class="words">
+    <h2>Space shows what is inside</h2>
+    <p>Pictures, text, code, Markdown and folders open in large without starting another program. The pane beside the files does the same while you move through a folder.</p>
+  </div>
+  <div class="pair">
+    <div class="shine">{{ shot("part-code", "The preview of a Rust source file with colored code.", 1300, 960, "(min-width: 60em) 32rem, 92vw") }}</div>
+    <div class="shine">{{ shot("part-markdown", "The preview of a Markdown file with a heading, a code block and a task list.", 1300, 780, "(min-width: 60em) 32rem, 92vw") }}</div>
+  </div>
+</section>
+
+<section class="band split">
+  <div class="words">
+    <h2>My PC, at a glance</h2>
+    <p>The time, processor and memory, your disks, pinned folders and what you opened last. Hide the parts you do not need, or start in a folder instead.</p>
+  </div>
+  <div class="shine">{{ shot("part-my-pc", "My PC with the time and date, processor, memory, system, one disk, own folders and two pinned folders.", 1848, 850) }}</div>
+</section>
+
+<section class="band split find">
+  <div class="shine">{{ shot("part-search", "A search for tide finds a folder, a table and a picture below the home folder.", 1848, 410, "(min-width: 60em) 40rem, 92vw") }}</div>
+  <div class="words">
+    <h2>Type, and you are there</h2>
+    <p>Start typing a name and the selection jumps to it. <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder, or looks for names in everything below it.</p>
+  </div>
+</section>
+
+<section class="band split">
+  <div class="words">
+    <h2>A right-click menu you can tidy up</h2>
+    <p>Move, rename or remove any entry, also the ones that come with usrfm. Add your own: a program with the selected files, a script, a submenu. An entry can show up for files, for folders, or only for certain file types.</p>
+    <p><a href="{{ 'customize/context-menu/' | url }}">How entries are written</a></p>
+  </div>
+  <div class="shine">{{ shot("part-menu-editor", "The editor for the right-click menu. Every entry has buttons to move, change and remove it.", 1454, 1010) }}</div>
+</section>
+
+<section class="band split find">
+  <div class="shine">{{ shot("part-plugins", "The plugins page of the settings. Previews, Archives, Wormhole and Git status have switches, and below them is the plugin Checksum files.", 1454, 1080) }}</div>
+  <div class="words">
+    <h2>Plugins in any language</h2>
+    <p>A plugin is a program that reads and writes lines of JSON. It can add actions, columns and previews. Parts of usrfm that you do not need, such as Wormhole, have a switch on the same page.</p>
+    <p><a href="{{ 'customize/plugins/' | url }}">Write a plugin</a></p>
+  </div>
+</section>
+
+<section class="band">
+  <div class="words">
+    <h2>Sixteen icon packs</h2>
+    <p>These are the same six icons in every pack that comes with usrfm. Use one pack for everything, take single icons from others, or bring your own as SVG files, an Iconify set or a Linux icon theme.</p>
+  </div>
+  {% include "partials/icon-wall.html" %}
+  <p class="after"><a href="{{ 'icon-packs/' | url }}">Make an icon pack</a></p>
+</section>
+
+<section class="band split find">
+  <div class="stack">
+    <div class="shine">{{ shot("part-compress", "The dialog for a new archive, with name, folder, five formats and the button Compress.", 944, 1013, "(min-width: 60em) 20rem, 60vw") }}</div>
+    <div class="shine">{{ shot("part-receive", "The dialog Receive file with a field for the code from the other device.", 904, 408, "(min-width: 60em) 20rem, 60vw") }}</div>
+  </div>
+  <div class="words">
+    <h2>Pack it, send it</h2>
+    <p>usrfm unpacks zip, 7z, rar and tar files and makes new ones. You choose the password, the level and the size of the dictionary.</p>
+    <p>Magic Wormhole sends files to another device with a short code or a QR code. usrfm asks you which server to use before the first transfer.</p>
+    <p><a href="{{ 'guide/wormhole/' | url }}">What the servers see</a></p>
+  </div>
+</section>
+
+<section class="band split">
+  <div class="words">
+    <h2>What a file really is</h2>
+    <p>The properties show what the first bytes of a file say, no matter what it is called. They also have its checksums, permissions and dates, and the disk it is on. You can save all of it as JSON.</p>
+  </div>
+  <div class="shine tall">{{ shot("part-properties", "The properties of the picture Low tide.jpg. Its signature says JPEG image, and below are four checksums.", 1020, 1342, "24rem") }}</div>
+</section>
+
+<section class="band split turner">
+  <div class="words">
+    <h2>Your setup is a folder of files</h2>
+    <p>The settings page and your text editor work on the same files. Copy the folder to another computer and usrfm looks and works the same there.</p>
+    <div class="choices" role="tablist" aria-label="Parts of usrfm">
+      {% for id, name in [("sidebar", "Sidebar"), ("menu", "Right-click menu"), ("keys", "Keys"), ("icons", "Icons")] %}
+      <button role="tab" id="part-{{ id }}" aria-controls="part-panel-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}">{{ name }}</button>
+      {% endfor %}
+    </div>
+  </div>
+  <div class="cards">
+    <div class="card shown" id="part-panel-sidebar" role="tabpanel" aria-labelledby="part-sidebar">
+      <div class="front narrow">{{ shot("part-sidebar", "The sidebar with an own category called Work. It has the entries Projects and Mountains.", 432, 470, "14rem") }}</div>
+      <div class="back"><p class="file">sidebar/10-Work/10-projects.toml</p>
+<pre><code>name = "Projects"
+path = "~/Projects"
+icon = "code"
+color = "blue"</code></pre></div>
+    </div>
+    <div class="card" id="part-panel-menu" role="tabpanel" aria-labelledby="part-menu">
+      <div class="front narrow">{{ shot("part-menu-end", "The lower half of the right-click menu, with an own submenu called Images.", 616, 440, "20rem") }}</div>
+      <div class="back"><p class="file">context-menu/58-Images/10-resize.toml</p>
+<pre><code>name = "Resize to 50 %"
+command = ["magick", "mogrify",
+           "-resize", "50%", "{paths}"]
+show_for = "files"
+extensions = ["png", "jpg"]</code></pre></div>
+    </div>
+    <div class="card" id="part-panel-keys" role="tabpanel" aria-labelledby="part-keys">
+      <div class="front">{{ shot("part-keys", "The keymap page with the Vim preset. Search is on the slash key, Edit address on the colon.", 1454, 1000) }}</div>
+      <div class="back"><p class="file">settings.toml</p>
+<pre><code>[keymap]
+preset = "vim"
+
+[keymap.keys]
+new-window = ["ctrl-n", "g n"]</code></pre></div>
+    </div>
+    <div class="card" id="part-panel-icons" role="tabpanel" aria-labelledby="part-icons">
+      <div class="front">{{ shot("part-icons", "The folder Documents with the pixel icons of the pack Pixelarticons.", 1240, 720) }}</div>
+      <div class="back"><p class="file">settings.toml</p>
+<pre><code>[icons]
+pack = "pixelarticons"
+
+[icons.single]
+home = "folder"
+disk = "lucide:usb"</code></pre></div>
+    </div>
+    <p class="go"><button class="turn" aria-pressed="false">Turn it around</button></p>
+  </div>
+</section>
+
+<section class="band more">
+  <h2>Also good to know</h2>
+  <div class="columns">
+    <div><h3>Undo</h3><p><kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back what you did with your files. Files that go to another disk are checked there before the originals are removed.</p></div>
+    <div><h3>Follows along</h3><p>When another program adds or removes files, the open folder shows it by itself.</p></div>
+    <div><h3>No telemetry</h3><p>usrfm connects to the internet only for Wormhole. It has no account and does not look for updates.</p></div>
+    <div><h3>Quick start</h3><p>The first window after you log in takes about half a second. If you want that one at once too, usrfm can get ready at login.</p></div>
+  </div>
+</section>
+
+<section class="end">
+  <p class="go"><a class="button" href="{{ 'guide/install/' | url }}">Install usrfm</a></p>
+</section>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+{{ super() }}
+<script src="{{ 'javascripts/home.js' | url }}"></script>
+{% endblock %}

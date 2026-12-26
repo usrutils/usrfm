@@ -1,0 +1,47 @@
+<!--
+SPDX-FileCopyrightText: 2026 Arne K.
+SPDX-License-Identifier: CC-BY-NC-4.0
+-->
+
+# Copy, move and undo
+
+| To | Do this |
+|---|---|
+| Copy | <kbd>Ctrl</kbd>+<kbd>C</kbd>, then <kbd>Ctrl</kbd>+<kbd>V</kbd> in the other folder |
+| Move | <kbd>Ctrl</kbd>+<kbd>X</kbd>, then <kbd>Ctrl</kbd>+<kbd>V</kbd>. Or drag the files |
+| Rename | <kbd>F2</kbd> |
+| Delete | <kbd>Delete</kbd> moves to the trash of your system |
+| Make a folder | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> |
+| Take it back | <kbd>Ctrl</kbd>+<kbd>Z</kbd> |
+
+Files can go from one usrfm window to another, and to and from other programs.
+
+A drag moves files. Hold <kbd>Ctrl</kbd> to copy them, or <kbd>Option</kbd> on a Mac. The text beside the pointer says what will happen. Drop folders on the sidebar to add them there.
+
+The **New** submenu of the right-click menu makes a folder, a text file, a Markdown file, or an empty document, spreadsheet or presentation in OpenDocument format.
+
+## When a name is taken
+
+usrfm never replaces a file without asking. It shows both files with size and date, and you choose:
+
+- **Keep both** gives the new file another name, like `Notes (2).txt`
+- **Replace** takes the new file. This cannot be undone
+- **Skip** leaves everything as it is
+- **Merge** is for two folders with the same name
+
+**Same for all** uses your answer for the other files as well.
+
+## What protects your files
+
+- New files are written under a temporary name and get their real name when they are complete. A stopped copy leaves no half files.
+- When files go to another disk, usrfm checks the copies before it removes the originals.
+- Links are copied as links. usrfm does not follow them.
+- usrfm refuses to move your home folder, or a folder that contains it.
+
+## Undo
+
+<kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back the last step: a copy, move, rename, new file or folder, or a move to the trash. usrfm remembers 50 steps until you close it. Copies that you undo go to the trash, so they are not lost.
+
+If you cut a file and have not pasted it, <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back the cut.
+
+Before it undoes something, usrfm looks whether the files are still as it left them. If you have changed one, or something else has the old name now, it says so and changes nothing. There is no redo.
