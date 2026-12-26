@@ -19,6 +19,7 @@ use std::{fs, process};
 use gpui::{App, SharedString, Window};
 use serde::Deserialize;
 
+use crate::archive;
 use crate::icon::Icon;
 use crate::launch;
 use crate::menu::{self, Item};
@@ -210,6 +211,42 @@ show_for = "selection"
 "#,
     ),
     (
+        "52-Extract/10-extract-here.toml",
+        r#"# Extracts the content of the archives into the folder they are in.
+# Add more file types here if you like. Many other files are zip archives inside, like jar.
+name = "Extract here"
+action = "extract-here"
+icon = "archive"
+extensions = ["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "txz", "zst", "tzst", "bz2", "tbz", "tbz2"]
+"#,
+    ),
+    (
+        "52-Extract/20-extract-to-folder.toml",
+        r#"# Extracts every archive into a new folder. {archive} becomes the name of that folder.
+name = "Extract to {archive}/"
+action = "extract-to-folder"
+icon = "folder"
+extensions = ["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "txz", "zst", "tzst", "bz2", "tbz", "tbz2"]
+"#,
+    ),
+    (
+        "52-Extract/30-extract-to.toml",
+        r#"# Asks where the content should go.
+name = "Extract to…"
+action = "extract-to"
+extensions = ["zip", "7z", "rar", "tar", "gz", "tgz", "xz", "txz", "zst", "tzst", "bz2", "tbz", "tbz2"]
+"#,
+    ),
+    (
+        "54-compress.toml",
+        r#"# Packs the selection into a new archive. Asks for the format and a password first.
+name = "Compress…"
+action = "compress"
+icon = "archive"
+show_for = "selection"
+"#,
+    ),
+    (
         "55-send-with-wormhole.toml",
         r#"# Sends the selection to another device. usrfm shows a code and a QR code for it.
 name = "Send with Wormhole"
@@ -302,7 +339,7 @@ icon = "info"
 
 /// Changes when there are new standard entries. The number is kept in the menu folder, so
 /// everyone gets them once and can delete them for good.
-const VERSION: u32 = 3;
+const VERSION: u32 = 4;
 const VERSION_FILE: &str = ".version";
 /// The version that brought an entry, by the number of its file.
 const NEW_ENTRIES: &[(u32, &[&str])] = &[
@@ -313,6 +350,7 @@ const NEW_ENTRIES: &[(u32, &[&str])] = &[
         ],
     ),
     (3, &["27"]),
+    (4, &["52", "54"]),
 ];
 
 macro_rules! built_ins {
@@ -364,6 +402,10 @@ built_ins! {
     NewPresentation => "new-presentation",
     Properties => "properties",
     AddToSidebar => "add-to-sidebar",
+    ExtractHere => "extract-here",
+    ExtractToFolder => "extract-to-folder",
+    ExtractTo => "extract-to",
+    Compress => "compress",
     Separator => "separator",
 }
 
@@ -464,6 +506,9 @@ pub fn load(dir: &Path) -> Vec<Node> {
 pub fn load_or_standard(dir: &Path) -> Vec<Node> {
     if let Err(error) = write_defaults(dir) {
         eprintln!("usrfm: cannot create {}: {error}", dir.display());
+    }
+    if let Err(error) = add_new_entries(dir) {
+        eprintln!("usrfm: cannot add to {}: {error}", dir.display());
     }
     read(dir).unwrap_or_else(|error| {
         eprintln!("usrfm: cannot read {}: {error}", dir.display());
@@ -868,18 +913,39 @@ fn build(
         }
         Node::Entry(entry) => Some(match &entry.run {
             Run::BuiltIn(BuiltIn::Separator) => Item::Separator,
-            Run::BuiltIn(action) => built_in(*action, entry, state, on_built_in.clone()),
+            Run::BuiltIn(action) => {
+                let name = built_in_name(&entry.name, &target.paths);
+                built_in(*action, name, entry.icon, state, on_built_in.clone())
+            }
             Run::Command(_) | Run::Script(_) => program(entry, target, on_error.clone()),
         }),
     };
     menu::tidy(nodes.iter().filter_map(item).collect())
 }
 
-fn built_in(action: BuiltIn, entry: &Entry, state: &State, on_built_in: OnBuiltIn) -> Item {
-    let item = Item::action(entry.name.clone(), move |window, cx| {
+/// Fills in the name of the archive.
+fn built_in_name(name: &str, paths: &[PathBuf]) -> String {
+    match paths {
+        _ if !name.contains("{archive}") => name.into(),
+        [path] => {
+            let file = archive::shown(&archive::file_name(path));
+            name.replace("{archive}", archive::stem(&file))
+        }
+        _ => "Extract each into its own folder".into(),
+    }
+}
+
+fn built_in(
+    action: BuiltIn,
+    name: String,
+    icon: Option<Icon>,
+    state: &State,
+    on_built_in: OnBuiltIn,
+) -> Item {
+    let item = Item::action(name, move |window, cx| {
         on_built_in(action, window, cx);
     })
-    .icon(entry.icon)
+    .icon(icon)
     .enabled(!state.off.contains(&action))
     .checked(match action {
         BuiltIn::ToggleHidden => state.hidden_shown,

@@ -218,6 +218,26 @@ fn about(action: BuiltIn) -> (&'static str, Option<Icon>, &'static str) {
             Some(Icon::Documents),
             "Makes an empty OpenDocument presentation (.odp).",
         ),
+        BuiltIn::ExtractHere => (
+            "Extract here",
+            Some(Icon::Archive),
+            "Extracts the selected archives into the folder they are in.",
+        ),
+        BuiltIn::ExtractToFolder => (
+            "Extract to {archive}/",
+            Some(Icon::Folder),
+            "Extracts each archive into a new folder with its name.",
+        ),
+        BuiltIn::ExtractTo => (
+            "Extract to…",
+            None,
+            "Asks where the content of the archives should go.",
+        ),
+        BuiltIn::Compress => (
+            "Compress…",
+            Some(Icon::Archive),
+            "Packs the selection into a new archive. Asks for the format and a password first.",
+        ),
         BuiltIn::OpenAsRoot => (
             "Open as root",
             Some(Icon::Lock),

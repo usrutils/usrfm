@@ -450,7 +450,7 @@ mod unix {
         click(cx, "button Apply");
         assert_eq!(mode(&path) & 0o777, 0o664);
         assert_eq!(note(&view, cx), "Permissions changed");
-        assert_eq!(json(cx)["permissions"]["text"], "rw-rw-r--");
+        assert_eq!(json(cx)["permissions"]["text"], "rwSrw-r--");
 
         fs::remove_file(&path).unwrap();
         click(cx, "right 20");

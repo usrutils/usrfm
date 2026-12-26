@@ -104,6 +104,13 @@ fn new_file(action: BuiltIn) -> Option<(&'static str, Option<&'static [u8]>)> {
     })
 }
 
+/// The ending of a new file, with the dot.
+pub(super) fn new_ending(action: BuiltIn) -> Option<String> {
+    let (name, _) = new_file(action)?;
+    let ending = Path::new(name).extension()?.to_str()?;
+    Some(format!(".{ending}"))
+}
+
 impl Work {
     pub(super) fn new(window: &mut Window, cx: &mut Context<Explorer>) -> Self {
         let operations = Operations::of(cx);

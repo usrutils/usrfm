@@ -19,6 +19,7 @@ use gpui::{
 };
 
 use crate::actions::*;
+use crate::archive_panel::ArchivePanel;
 use crate::custom_menu::Node;
 use crate::folder_size::folder_size;
 use crate::frame::{frame, rounding};
@@ -91,6 +92,8 @@ pub struct Explorer {
     press: Option<Press>,
     /// Selected once the folder is read.
     select_path: Option<PathBuf>,
+    /// Like `select_path`, for everything that a job has made.
+    select_made: Vec<PathBuf>,
     loading: bool,
     /// Counts up with every read, so a slow old one cannot replace a newer one.
     read: usize,
@@ -127,6 +130,7 @@ pub struct Explorer {
     previews: Previews,
     work: Work,
     watch: watch::Watch,
+    archive: Option<(Entity<ArchivePanel>, Subscription)>,
     /// The path was just copied.
     copied: bool,
     pub recent: Vec<PathBuf>,
@@ -154,6 +158,10 @@ pub struct Explorer {
 }
 
 impl Explorer {
+    pub fn select_when_read(&mut self, path: Option<PathBuf>) {
+        self.select_path = path;
+    }
+
     pub fn new(
         start: Option<Page>,
         paths: Option<Paths>,
@@ -195,6 +203,7 @@ impl Explorer {
             anchor: 0,
             press: None,
             select_path: None,
+            select_made: Vec::new(),
             loading: false,
             read: 0,
             error: None,
@@ -223,6 +232,7 @@ impl Explorer {
             previews: Previews::new(cx),
             work: Work::new(window, cx),
             watch: Default::default(),
+            archive: None,
             copied: false,
             recent: Vec::new(),
             state: None,
@@ -357,6 +367,7 @@ impl Explorer {
                     .into_iter()
                     .chain(this.select_path.take())
                     .chain(std::mem::take(&mut this.work.select))
+                    .chain(std::mem::take(&mut this.select_made))
                     .collect();
                 this.expanded.clear();
                 this.found = None;
@@ -929,6 +940,8 @@ impl Explorer {
 
 #[path = "computer.rs"]
 mod computer;
+#[path = "explorer_archive.rs"]
+mod explorer_archive;
 #[path = "explorer_menu.rs"]
 mod explorer_menu;
 #[path = "explorer_properties.rs"]
@@ -1202,6 +1215,7 @@ impl Render for Explorer {
             .children(self.quick_look(theme, window, cx))
             .children(self.wormhole.as_ref().map(|(panel, _)| panel.clone()))
             .children(self.above_the_files(theme, window, cx))
+            .children(self.archive.as_ref().map(|(panel, _)| panel.clone()))
             .children(self.path_dialog.as_ref().map(|(dialog, _)| dialog.clone()));
         frame(content, theme, window)
     }

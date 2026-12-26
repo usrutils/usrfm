@@ -865,7 +865,7 @@ fn check_space(dir: &Path, size: u64) -> Result<(), String> {
     }
 }
 
-fn free_space(dir: &Path) -> Option<u64> {
+pub fn free_space(dir: &Path) -> Option<u64> {
     let disks = sysinfo::Disks::new_with_refreshed_list().ok()?;
     #[cfg(unix)]
     let same = {

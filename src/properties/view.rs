@@ -594,7 +594,10 @@ impl Properties {
                 ("Group", value(unix(Unix::group_text))),
                 (
                     "Permissions",
-                    value(unix(|unix| format::permissions(unix.mode))).mono(),
+                    value(unix(|unix| {
+                        format!("{}  {}", format::permissions(unix.mode), octal(unix.mode))
+                    }))
+                    .mono(),
                 ),
             ]);
         }
@@ -751,8 +754,9 @@ impl Properties {
                     .into_any_element(),
             );
         }
-        let text = shown(octal(mode)).mono().aside(format::permissions(mode));
-        rows.push(self.row("As a number", text, theme, cx));
+        let text = shown(format::permissions(mode)).mono();
+        rows.push(self.row("As text", text, theme, cx));
+        rows.push(self.row("As a number", shown(octal(mode)).mono(), theme, cx));
         if !may_change {
             rows.push(hint(
                 format!(

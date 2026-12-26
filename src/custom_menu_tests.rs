@@ -111,6 +111,7 @@ fn standard_menu_fits_the_selection() {
             "Copy absolute path",
             "Copy relative path",
             "Copy name",
+            "Compress…",
             "Send with Wormhole",
             "--",
             "Rename",
@@ -150,6 +151,59 @@ fn standard_menu_fits_the_selection() {
             "Properties",
         ]
     );
+}
+
+#[test]
+fn archives_have_a_submenu() {
+    let files = Files::new();
+    for name in ["my.photos.tar.gz", "b.ZIP"] {
+        fs::write(files.0.join("open").join(name), "").unwrap();
+    }
+    let extract = |selected: &[&str]| {
+        let mut shown = files.shown(&standard(), selected);
+        shown.retain(|line| line.starts_with("Extract"));
+        shown
+    };
+    assert_eq!(
+        extract(&["my.photos.tar.gz"]),
+        [
+            "Extract/Extract here",
+            "Extract/Extract to my.photos/",
+            "Extract/Extract to…"
+        ]
+    );
+    let several = extract(&["my.photos.tar.gz", "b.ZIP"]);
+    assert_eq!(several[1], "Extract/Extract each into its own folder");
+    assert!(extract(&["b.ZIP", "a.png"]).is_empty());
+    assert!(extract(&["sub"]).is_empty());
+}
+
+#[test]
+fn old_folders_get_new_entries_once() {
+    let files = Files::new();
+    let dir = files.0.join("config/context-menu");
+    // As an older usrfm left it, with one entry deleted and one changed.
+    write_defaults(&dir).unwrap();
+    fs::write(dir.join(VERSION_FILE), "3").unwrap();
+    fs::remove_dir_all(dir.join("52-Extract")).unwrap();
+    fs::remove_file(dir.join("54-compress.toml")).unwrap();
+    fs::remove_file(dir.join("20-open-in-terminal.toml")).unwrap();
+    fs::write(
+        dir.join("10-open.toml"),
+        "name = \"Mine\"\naction = \"open\"",
+    )
+    .unwrap();
+    let shown = files.shown(&load_or_standard(&dir), &["a.png"]);
+    let has = |name: &str| shown.iter().any(|line| line.starts_with(name));
+    assert!(
+        has("Compress…") && has("Mine") && !has("Open in terminal"),
+        "{shown:?}"
+    );
+    assert!(dir.join("52-Extract/30-extract-to.toml").exists());
+
+    fs::remove_dir_all(dir.join("52-Extract")).unwrap();
+    load_or_standard(&dir);
+    assert!(!dir.join("52-Extract").exists());
 }
 
 #[test]
@@ -197,6 +251,7 @@ fn older_folders_get_the_new_entries_once() {
             "Mine too",
             "Copy",
             "--",
+            "Compress…",
             "Rename",
             "Move to trash",
             "--",
@@ -214,6 +269,7 @@ fn older_folders_get_the_new_entries_once() {
             "Open as root",
             "Mine too",
             "--",
+            "Compress…",
             "Rename",
             "Move to trash",
             "--",

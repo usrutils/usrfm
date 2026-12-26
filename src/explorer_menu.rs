@@ -103,6 +103,8 @@ impl Explorer {
             off.extend([BuiltIn::Cut, BuiltIn::Trash]);
         }
         let key = |action: BuiltIn, id: &str| Some((action, self.key(id)?.into()));
+        // Files have no shortcut, so there is room for what they will be.
+        let ending = |action: BuiltIn| Some((action, file_actions::new_ending(action)?.into()));
         let state = custom_menu::State {
             off,
             hidden_shown: self.settings.show_hidden,
@@ -127,6 +129,11 @@ impl Explorer {
                 key(BuiltIn::Trash, "trash"),
                 key(BuiltIn::NewFolder, "new-folder"),
                 key(BuiltIn::Properties, "properties"),
+                ending(BuiltIn::NewText),
+                ending(BuiltIn::NewMarkdown),
+                ending(BuiltIn::NewDocument),
+                ending(BuiltIn::NewSpreadsheet),
+                ending(BuiltIn::NewPresentation),
             ]
             .into_iter()
             .flatten()
@@ -220,6 +227,10 @@ impl Explorer {
                 };
                 self.add_folders(paths, cx);
             }
+            BuiltIn::ExtractHere => self.extract_files(paths, false, window, cx),
+            BuiltIn::ExtractToFolder => self.extract_files(paths, true, window, cx),
+            BuiltIn::ExtractTo => self.ask_extract(paths, window, cx),
+            BuiltIn::Compress => self.ask_compress(paths, dir, window, cx),
             BuiltIn::Separator => {}
             action => self.run_file_action(action, paths, dir, window, cx),
         }

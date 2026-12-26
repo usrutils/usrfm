@@ -5,6 +5,9 @@
 
 mod actions;
 mod apps;
+mod archive;
+mod archive_panel;
+mod cli;
 mod custom_menu;
 mod explorer;
 mod file_ops;
@@ -46,25 +49,44 @@ mod window;
 mod wormhole;
 mod wormhole_panel;
 
-use std::path::PathBuf;
-
 use explorer::Page;
 use gpui::App;
 
 fn main() {
     root::take_display();
+    let command = cli::parse(std::env::args_os().skip(1)).unwrap_or_else(|problem| {
+        eprintln!("usrfm: {problem}. Try usrfm --help");
+        std::process::exit(2);
+    });
+    if let Some(text) = cli::answer(&command) {
+        return println!("{text}");
+    }
+    let mut select = None;
+    let start = match command {
+        cli::Command::Open(Some(path)) => {
+            let path = std::path::absolute(&path).unwrap_or(path);
+            // The window explains every other error.
+            if let Err(error) = path.metadata()
+                && error.kind() == std::io::ErrorKind::NotFound
+            {
+                eprintln!("usrfm: {} does not exist", path.display());
+                std::process::exit(1);
+            }
+            match path.parent() {
+                Some(parent) if path.is_file() => {
+                    let parent = parent.to_path_buf();
+                    select = Some(path);
+                    Some(Page::Folder(parent))
+                }
+                _ => Some(Page::Folder(path)),
+            }
+        }
+        cli::Command::Settings => Some(Page::Settings),
+        _ => None,
+    };
     if let Some(paths) = paths::Paths::of_user() {
         report::catch_crashes(report::folder(&paths.state));
     }
-    let start = match std::env::args_os().nth(1).map(PathBuf::from) {
-        // `take_display` reads these.
-        Some(option) if option.as_os_str() == root::OPTION => std::env::args_os()
-            .last()
-            .map(|dir| Page::Folder(dir.into())),
-        Some(option) if option.as_os_str() == "--settings" => Some(Page::Settings),
-        Some(path) => Some(Page::Folder(std::path::absolute(&path).unwrap_or(path))),
-        None => None,
-    };
 
     gpui_platform::application().run(move |cx: &mut App| {
         if let Err(error) = theme::load_fonts(cx) {
@@ -77,7 +99,7 @@ fn main() {
         })
         .detach();
 
-        window::open_window(start, cx);
+        window::open_window_with(start, select, cx);
         cx.activate(true);
     });
 }

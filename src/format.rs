@@ -95,10 +95,23 @@ fn grouped(number: &str) -> String {
 }
 
 /// `rwxr-xr-x`, as `ls` writes it.
+/// Like `ls`, without the letter for the type of the file.
 pub fn permissions(mode: u32) -> String {
     let bits = (0..9).rev().zip("rwxrwxrwx".chars());
-    bits.map(|(bit, letter)| if mode >> bit & 1 == 1 { letter } else { '-' })
-        .collect()
+    let mut text: Vec<char> = bits
+        .map(|(bit, letter)| if mode >> bit & 1 == 1 { letter } else { '-' })
+        .collect();
+    // Run as the owner, run as the group, only owners may delete.
+    for (bit, at, letter) in [(11, 2, 's'), (10, 5, 's'), (9, 8, 't')] {
+        if mode >> bit & 1 == 1 {
+            text[at] = if text[at] == 'x' {
+                letter
+            } else {
+                letter.to_ascii_uppercase()
+            };
+        }
+    }
+    text.into_iter().collect()
 }
 
 pub fn date(time: SystemTime) -> String {
@@ -150,6 +163,9 @@ mod tests {
     fn writes_permissions() {
         assert_eq!(permissions(0o100_755), "rwxr-xr-x");
         assert_eq!(permissions(0o640), "rw-r-----");
+        assert_eq!(permissions(0o4755), "rwsr-xr-x");
+        assert_eq!(permissions(0o1777), "rwxrwxrwt");
+        assert_eq!(permissions(0o2640), "rw-r-S---");
     }
 
     #[test]

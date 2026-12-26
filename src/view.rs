@@ -24,6 +24,8 @@ pub(super) const DISKS: &str = "disks";
 /// Only on the My PC page.
 pub(super) const RECENT: &str = "recent";
 const CRUMBS_SHOWN: usize = 5;
+/// The sidebar and all buttons in the title bar.
+const BESIDE_CRUMBS: f32 = 690.;
 
 static LOGO_ON_DARK: LazyLock<Arc<Image>> =
     LazyLock::new(|| svg_image(include_bytes!("../assets/logo/usrfm-lockup-on-dark.svg")));
@@ -41,6 +43,21 @@ pub fn usrfm_logo(theme: Theme) -> &'static Arc<Image> {
 
 pub fn svg_image(bytes: &[u8]) -> Arc<Image> {
     Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec()))
+}
+
+/// How many folders to show, counted from the open one, which always is there.
+pub(super) fn crumbs_that_fit(lengths: &[usize], room: f32) -> usize {
+    let mut used = 0.;
+    let fitting = lengths
+        .iter()
+        .rev()
+        .take(CRUMBS_SHOWN)
+        .take_while(|length| {
+            // Letters, the space around them and the slash.
+            used += (**length as f32 * 8.).min(228.) + 20.;
+            used <= room
+        });
+    fitting.count().max(1).min(lengths.len())
 }
 
 impl Explorer {
@@ -115,7 +132,7 @@ impl Explorer {
                 self.tool("up", Icon::Up, self.parent().is_some(), theme)
                     .on_click(cx.listener(|this, _, window, cx| this.go_up(&GoUp, window, cx))),
             )
-            .child(self.path_bar(theme, cx))
+            .child(self.path_bar(theme, window, cx))
             .child(
                 self.tool(
                     "search",
@@ -148,7 +165,12 @@ impl Explorer {
     }
 
     /// The path as buttons, or as a text field after a click beside them.
-    fn path_bar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn path_bar(
+        &self,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let editing = self.address.as_ref().map(|(input, _)| input.clone());
         let border = if editing.is_some() {
             theme.accent
@@ -179,7 +201,7 @@ impl Explorer {
                     .px(px(12.))
                     .child(input)
                     .into_any_element(),
-                None => self.crumb_bar(theme, cx).into_any_element(),
+                None => self.crumb_bar(theme, window, cx).into_any_element(),
             })
             .when(self.address_text().is_some(), |bar| {
                 let (icon, color) = if copied {
@@ -210,7 +232,12 @@ impl Explorer {
             }))
     }
 
-    fn crumb_bar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn crumb_bar(
+        &self,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let crumbs = match &self.page {
             Page::Computer => vec![("My PC".into(), Page::Computer)],
             Page::Settings => vec![("Settings".into(), Page::Settings)],
@@ -226,7 +253,9 @@ impl Explorer {
                 crumbs(dir, home.map(|home| (home, &*name)))
             }
         };
-        let skipped = crumbs.len().saturating_sub(CRUMBS_SHOWN);
+        let room = f32::from(window.viewport_size().width) - BESIDE_CRUMBS;
+        let lengths = crumbs.iter().map(|(name, _)| name.chars().count());
+        let skipped = crumbs.len() - crumbs_that_fit(&lengths.collect::<Vec<_>>(), room);
         let last = crumbs.len() - 1;
         let mut bar = div()
             .flex_1()

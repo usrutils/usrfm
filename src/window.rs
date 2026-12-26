@@ -3,6 +3,8 @@
 
 //! Opens usrfm windows.
 
+use std::path::PathBuf;
+
 use gpui::{
     App, Bounds, TitlebarOptions, WindowBounds, WindowDecorations, WindowOptions, point,
     prelude::*, px, size,
@@ -13,6 +15,11 @@ use crate::paths::Paths;
 
 /// Without a page it starts with the one from the settings.
 pub fn open_window(start: Option<Page>, cx: &mut App) {
+    open_window_with(start, None, cx);
+}
+
+/// With a file selected that is in the folder.
+pub fn open_window_with(start: Option<Page>, select: Option<PathBuf>, cx: &mut App) {
     let bounds = Bounds::centered(None, size(px(1180.), px(780.)), cx);
     let window = cx.open_window(
         WindowOptions {
@@ -27,7 +34,13 @@ pub fn open_window(start: Option<Page>, cx: &mut App) {
             app_id: Some("org.usrutils.usrfm".into()),
             ..Default::default()
         },
-        |window, cx| cx.new(|cx| Explorer::new(start, Paths::of_user(), window, cx)),
+        |window, cx| {
+            cx.new(|cx| {
+                let mut explorer = Explorer::new(start, Paths::of_user(), window, cx);
+                explorer.select_when_read(select);
+                explorer
+            })
+        },
     );
     cx.spawn(async move |cx| {
         if let Err(error) = window.await {

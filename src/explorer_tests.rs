@@ -644,6 +644,17 @@ fn typed_paths() {
     assert_eq!(path("~other"), Path::new("/a/b/~other"));
 }
 
+#[test]
+fn narrow_windows_show_fewer_folders() {
+    let fit = view::crumbs_that_fit;
+    assert_eq!(fit(&[1, 4, 4, 4, 4, 4, 4], 900.), 5);
+    assert_eq!(fit(&[1, 4, 4, 4], 900.), 4);
+    assert_eq!(fit(&[4, 4, 4], 110.), 2);
+    // The open folder stays, however long its name is.
+    assert_eq!(fit(&[4, 80], 60.), 1);
+    assert_eq!(fit(&[4], -50.), 1);
+}
+
 #[gpui::test]
 fn changes_from_outside_keep_the_selection(cx: &mut TestAppContext) {
     let files = Files::new();

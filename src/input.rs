@@ -49,6 +49,8 @@ actions!(
 
 const CONTEXT: Option<&str> = Some("Input");
 const CURSOR_WIDTH: Pixels = px(2.);
+/// Stands for a character of a password.
+const DOT: &str = "•";
 
 #[cfg(target_os = "macos")]
 macro_rules! main_key {
@@ -119,6 +121,8 @@ pub struct Input {
     /// Text that an input method is still composing.
     marked: Option<Range<usize>>,
     error: bool,
+    /// Draws dots instead of the text, for passwords.
+    masked: bool,
     /// The mouse button is down and extends the selection.
     selecting: bool,
     /// How far the text is moved to the left.
@@ -152,6 +156,7 @@ impl Input {
             placeholder: placeholder.into(),
             marked: None,
             error: false,
+            masked: false,
             selecting: false,
             scroll: px(0.),
             line: None,
@@ -192,6 +197,11 @@ impl Input {
     pub fn select_part(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         self.anchor = range.start;
         self.cursor = range.end;
+        cx.notify();
+    }
+
+    pub fn set_masked(&mut self, masked: bool, cx: &mut Context<Self>) {
+        self.masked = masked;
         cx.notify();
     }
 
@@ -295,11 +305,33 @@ impl Input {
     /// What is drawn for the text. A file name can hold line breaks, but GPUI cannot draw them.
     /// Offsets stay the same.
     fn shown(&self) -> SharedString {
-        if self.text.contains('\n') {
+        if self.masked {
+            DOT.repeat(self.text.graphemes(true).count()).into()
+        } else if self.text.contains('\n') {
             self.text.replace('\n', " ").into()
         } else {
             self.text.clone()
         }
+    }
+
+    /// Where an offset of the text is in what is drawn.
+    fn drawn_offset(&self, offset: usize) -> usize {
+        if self.masked {
+            self.text[..offset].graphemes(true).count() * DOT.len()
+        } else {
+            offset
+        }
+    }
+
+    /// The other way round.
+    fn text_offset(&self, offset: usize) -> usize {
+        if !self.masked {
+            return offset;
+        }
+        let mut chars = self.text.grapheme_indices(true);
+        chars
+            .nth(offset / DOT.len())
+            .map_or(self.text.len(), |(ix, _)| ix)
     }
 
     /// The last drawn line, if it still shows the current text.
@@ -312,7 +344,7 @@ impl Input {
         let index = self
             .current_line()
             .and_then(|line| line.index_for_x(x - self.bounds.left() + self.scroll));
-        match index {
+        match index.map(|index| self.text_offset(index)) {
             // The end of the character first, because a character can have several glyphs.
             Some(index) => self.previous_char(self.next_char(index)),
             None => self.text.len(),
@@ -326,7 +358,9 @@ impl Input {
         let Some(line) = self.current_line() else {
             return start;
         };
-        let middle = (line.x_for_index(start) + line.x_for_index(end)) / 2.;
+        let middle = (line.x_for_index(self.drawn_offset(start))
+            + line.x_for_index(self.drawn_offset(end)))
+            / 2.;
         if x - self.bounds.left() + self.scroll < middle {
             start
         } else {
@@ -436,13 +470,17 @@ impl Input {
 
     fn copy(&mut self, _: &CopyText, _: &mut Window, cx: &mut Context<Self>) {
         let selection = self.selection();
-        if !selection.is_empty() {
+        // Dots stay on the screen, and so does what they stand for.
+        if !selection.is_empty() && !self.masked {
             let text = self.text[selection].to_string();
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
     }
 
     fn cut(&mut self, _: &CutText, window: &mut Window, cx: &mut Context<Self>) {
+        if self.masked {
+            return;
+        }
         self.copy(&CopyText, window, cx);
         self.delete_to(self.cursor, window, cx);
     }
@@ -619,7 +657,7 @@ impl EntityInputHandler for Input {
         }
         let range = self.utf16_to_bytes(&range);
         let line = self.current_line()?;
-        let x = |offset| bounds.left() + line.x_for_index(offset) - self.scroll;
+        let x = |offset| bounds.left() + line.x_for_index(self.drawn_offset(offset)) - self.scroll;
         Some(Bounds::from_corners(
             point(x(range.start), bounds.top()),
             point(x(range.end), bounds.bottom()),
@@ -751,7 +789,8 @@ impl Element for Line {
         } else {
             (input.shown(), theme.text)
         };
-        let marked = input.marked.clone().unwrap_or(0..0);
+        let marked = input.marked.clone().filter(|_| !input.masked);
+        let marked = marked.unwrap_or(0..0);
         let run = |len, underline| TextRun {
             len,
             font: style.font(),
@@ -777,7 +816,7 @@ impl Element for Line {
             .shape_line(text, font_size, &runs, None);
 
         // Move the text only as far as needed to show the cursor, and leave no gap at its end.
-        let cursor = line.x_for_index(input.cursor);
+        let cursor = line.x_for_index(input.drawn_offset(input.cursor));
         let width = (bounds.size.width - CURSOR_WIDTH).max(px(0.));
         let scroll = input
             .scroll
@@ -786,7 +825,7 @@ impl Element for Line {
             .min(line.width - width)
             .max(px(0.));
 
-        let x = |offset| bounds.left() + line.x_for_index(offset) - scroll;
+        let x = |offset| bounds.left() + line.x_for_index(input.drawn_offset(offset)) - scroll;
         let selected = input.selection();
         let selection = (!selected.is_empty()).then(|| {
             let area = Bounds::from_corners(
