@@ -54,6 +54,11 @@ zstd = { version = "0.14.6", default-features = false, features = ["zstdmt"] }
 [profile.dev.package."*"]
 opt-level = 2
 
+# About a fifth smaller, and as fast. The build takes longer.
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
 
