@@ -50,17 +50,20 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 
 | | Kept ready | Started again |
 |---|---|---|
-| First picture after | about 0.14 s | about 0.53 s |
-| Memory without a window | about 105 to 130 MB, and 19 MB on the graphics card | none |
+| First picture after | about 0.04 s | about 0.53 s |
+| Memory without a window | about 110 to 130 MB, and 35 MB on the graphics card | none |
 | Processor without a window | none measurable | none |
 
-About half of that memory is shared with other programs or can be freed by the system when it is needed. The amount stayed the same between the 10th and the 20th window. With one window open, usrfm uses about 115 MB, and 53 MB on the graphics card. The first start after you log in takes the longer time. usrfm ends when you log out.
+On Wayland, usrfm keeps one finished window that is not on the screen, and opening a window only fills and shows it. On X11 it has to make the window first, which takes longer. With one window open, usrfm uses about 130 MB, and 71 MB on the graphics card. usrfm ends when you log out.
+
+The first start after you log in takes the longer time. "Get ready at login" in the same place starts usrfm in the background when you log in, and then the first window takes about 0.08 s. It is off by default and adds an entry to `~/.config/autostart`.
 
 To turn it off, use the switch or `settings.toml`:
 
 ```toml
 [start]
 keep_ready = false
+at_login = false
 ```
 
 ## Keys
@@ -91,6 +94,7 @@ These are the most important ones. The keymap page lists all of them, records ne
 usrfm ~/Downloads        # open a folder
 usrfm notes.txt          # open its folder with the file selected
 usrfm --settings
+usrfm --background       # wait without a window, for a start at login
 usrfm --paths            # where usrfm keeps its files
 usrfm --help             # also --version
 ```

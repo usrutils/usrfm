@@ -7,6 +7,8 @@ mod actions;
 mod apps;
 mod archive;
 mod archive_panel;
+#[cfg(target_os = "linux")]
+mod autostart;
 mod cli;
 mod custom_menu;
 mod explorer;
@@ -68,7 +70,7 @@ fn main() {
         return println!("{text}");
     }
     let mut select = None;
-    let start = match command {
+    let start = match command.clone() {
         cli::Command::Open(Some(path)) => {
             let path = std::path::absolute(&path).unwrap_or(path);
             // The window explains every other error.
@@ -90,8 +92,13 @@ fn main() {
         cli::Command::Settings => Some(Page::Settings),
         _ => None,
     };
+    let is_hidden = command == cli::Command::Background;
     #[cfg(target_os = "linux")]
-    if resident::hand_over(start.as_ref(), select.as_deref()) {
+    if is_hidden && resident::is_running() {
+        return;
+    }
+    #[cfg(target_os = "linux")]
+    if !is_hidden && resident::hand_over(start.as_ref(), select.as_deref()) {
         return;
     }
     if let Some(paths) = paths::Paths::of_user() {
@@ -107,12 +114,15 @@ fn main() {
         #[cfg(target_os = "linux")]
         resident::listen(cx);
         cx.on_window_closed(|cx, _| {
-            if cx.windows().is_empty() {
+            if !window::is_any_open(cx) {
                 operations::stop_and_quit(cx);
             }
         })
         .detach();
 
+        if is_hidden {
+            return window::wait_hidden(cx);
+        }
         window::open_window_with(start, select, cx);
         cx.activate(true);
     });

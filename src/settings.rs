@@ -361,6 +361,8 @@ pub struct Start {
     pub folder: Option<PathBuf>,
     /// Stay in the memory after the last window, so the next one opens at once. Only on Linux.
     pub keep_ready: bool,
+    /// Start in the background at login, so the first window opens at once too. Only on Linux.
+    pub at_login: bool,
 }
 
 impl Default for Start {
@@ -369,6 +371,7 @@ impl Default for Start {
             page: StartPage::default(),
             folder: None,
             keep_ready: true,
+            at_login: false,
         }
     }
 }

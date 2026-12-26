@@ -101,6 +101,10 @@ pub fn hand_over(page: Option<&Page>, select: Option<&Path>) -> bool {
     socket().is_some_and(|socket| ask(&socket, &request).unwrap_or(false))
 }
 
+pub fn is_running() -> bool {
+    socket().is_some_and(|socket| UnixStream::connect(socket).is_ok())
+}
+
 fn ask(socket: &Path, request: &Request) -> io::Result<bool> {
     let mut stream = UnixStream::connect(socket)?;
     stream.set_read_timeout(Some(PATIENCE))?;
@@ -163,7 +167,8 @@ pub fn listen(cx: &mut App) {
                 }
                 Message::Outdated => {
                     cx.global_mut::<Resident>().outdated = true;
-                    if cx.windows().is_empty() {
+                    window::drop_waiting(cx);
+                    if !window::is_any_open(cx) {
                         cx.quit();
                     }
                 }
@@ -192,21 +197,26 @@ impl Request {
     }
 }
 
+/// Others can ask this usrfm for windows, and the user wants that.
+pub fn is_wanted(cx: &App) -> bool {
+    let settings = || {
+        Paths::of_user()
+            .and_then(|paths| settings::load(&paths.settings).ok())
+            .unwrap_or_default()
+    };
+    is_reachable(cx) && settings().start.keep_ready
+}
+
 /// After the last window. False: usrfm should end now.
 pub fn stay(cx: &mut App) -> bool {
-    let wanted = Paths::of_user()
-        .and_then(|paths| settings::load(&paths.settings).ok())
-        .unwrap_or_default()
-        .start
-        .keep_ready;
-    if !wanted || !is_reachable(cx) {
+    if !is_wanted(cx) {
         return false;
     }
     cx.spawn(async move |cx: &mut AsyncApp| {
         loop {
             cx.background_executor().timer(LOOK_AGAIN).await;
             let done = cx.update(|cx| {
-                let has_windows = !cx.windows().is_empty();
+                let has_windows = window::is_any_open(cx);
                 if !has_windows && !is_reachable(cx) {
                     cx.quit();
                 }

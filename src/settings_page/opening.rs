@@ -373,6 +373,17 @@ impl Explorer {
                 .child(self.toggle("keep ready", |s| &mut s.start.keep_ready, theme, cx))
                 .into_any_element(),
             );
+            if self.settings.start.keep_ready {
+                rows.push(
+                    setting(
+                        "Get ready at login",
+                        "Starts in the background when you log in, so the first window opens at once too",
+                        theme,
+                    )
+                    .child(self.toggle("at login", |s| &mut s.start.at_login, theme, cx))
+                    .into_any_element(),
+                );
+            }
         }
         let parts = [
             (

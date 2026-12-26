@@ -145,3 +145,10 @@ path = ["assets/fonts/DejaVuSans*.ttf"]
 precedence = "override"
 SPDX-FileCopyrightText = ["2003 Bitstream, Inc.", "2006 Tavmjong Bah"]
 SPDX-License-Identifier = "LicenseRef-DejaVu"
+
+# GPUI for Linux with one small change, see vendor/README.md.
+[[annotations]]
+path = ["vendor/gpui_platform_linux/**", "vendor/gpui_platform_linux.patch"]
+precedence = "override"
+SPDX-FileCopyrightText = "Zed Industries, Inc."
+SPDX-License-Identifier = "Apache-2.0"

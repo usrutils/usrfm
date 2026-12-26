@@ -1,0 +1,41 @@
+--- a/src/linux/wayland/window.rs
++++ b/src/linux/wayland/window.rs
+@@ -148,6 +148,8 @@
+     client_inset: Option<Pixels>,
+     client_corner_radii: Corners<Pixels>,
+     accesskit_adapter: Option<accesskit_unix::Adapter>,
++    /// Created with `show: false`. Without a first buffer the compositor does not show it.
++    waits: bool,
+ }
+ 
+ pub enum WaylandSurfaceState {
+@@ -653,6 +655,7 @@
+             client_inset: None,
+             client_corner_radii: Corners::default(),
+             accesskit_adapter: None,
++            waits: !options.show,
+         })
+     }
+ 
+@@ -953,6 +956,10 @@
+     }
+ 
+     pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
++        if self.state.borrow().waits {
++            self.frame_loop.set(FrameLoop::Parked);
++            return;
++        }
+         self.frame_loop.set(FrameLoop::Ticking);
+         let mut state = self.state.borrow_mut();
+         state.resize_throttle = false;
+@@ -1909,6 +1916,10 @@
+     }
+ 
+     fn activate(&self) {
++        // The compositor gives new windows the focus itself.
++        if std::mem::take(&mut self.borrow_mut().waits) {
++            return self.0.request_redraw();
++        }
+         let state = self.borrow();
+         if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
+         {

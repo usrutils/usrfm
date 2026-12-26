@@ -419,7 +419,7 @@ pub fn belongs_here(owner: WindowId, here: WindowId, cx: &App) -> bool {
 /// Asks first if closing this window would stop an operation.
 pub fn may_close(window: &mut Window, cx: &mut App) -> bool {
     let here = window.window_handle().window_id();
-    let is_last = cx.windows().iter().all(|other| other.window_id() == here);
+    let is_last = crate::window::open_ones(cx).all(|other| other.window_id() == here);
     let operations = Operations::of(cx);
     if !is_last || operations.read(cx).running.is_empty() {
         return true;
@@ -451,7 +451,7 @@ pub fn stop_and_quit(cx: &mut App) {
         }
         cx.update(|cx| {
             // Another window can have been opened in the meantime.
-            if !cx.windows().is_empty() {
+            if crate::window::is_any_open(cx) {
                 return;
             }
             #[cfg(target_os = "linux")]

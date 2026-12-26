@@ -950,11 +950,26 @@ impl Explorer {
         match settings::save(&paths.settings, &settings) {
             Ok(()) => {
                 self.settings_error = None;
+                #[cfg(target_os = "linux")]
+                self.set_autostart(&settings, cx);
                 self.saved = settings;
             }
             Err(error) => self.settings_error = Some(error.to_string()),
         }
         cx.notify();
+    }
+
+    /// Only when the switch was changed, so an entry the user edited stays as it is.
+    #[cfg(target_os = "linux")]
+    fn set_autostart(&mut self, new: &Settings, cx: &mut Context<Self>) {
+        let is_on = |all: &Settings| all.start.keep_ready && all.start.at_login;
+        // Tests must not change the session of whoever runs them.
+        if cfg!(test) || is_on(&self.saved) == is_on(new) {
+            return;
+        }
+        if let Err(error) = crate::autostart::set(is_on(new)) {
+            self.report(format!("Cannot change what starts at login: {error}"), cx);
+        }
     }
 
     fn end_resize(&mut self, cx: &mut Context<Self>) {

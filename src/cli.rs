@@ -14,21 +14,24 @@ A file manager.
 
 Usage: usrfm [OPTION] [PATH]
 
-  PATH            Open this folder, or the folder of this file with the file selected
+  PATH              Open this folder, or the folder of this file with the file selected
 
 Options:
-      --settings  Open the settings
-      --paths     Show where usrfm keeps its files
-  -h, --help      Show this help
-  -V, --version   Show the version
+      --settings    Open the settings
+      --background  Wait without a window, so the first one opens at once (Linux)
+      --paths       Show where usrfm keeps its files
+  -h, --help        Show this help
+  -V, --version     Show the version
 
 Put -- before a path that starts with a dash.";
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     /// None: what the settings say.
     Open(Option<PathBuf>),
     Settings,
+    /// Without a window, ready to open one.
+    Background,
     Paths,
     Help,
     Version,
@@ -57,6 +60,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<Command, String
             Some("-h" | "--help") => return Ok(Command::Help),
             Some("-V" | "--version") => return Ok(Command::Version),
             Some("--settings") => Command::Settings,
+            Some("--background") if cfg!(target_os = "linux") => Command::Background,
             Some("--paths") => Command::Paths,
             Some(other) => return Err(format!("unknown option {other}")),
             None if arg.is_empty() => return Err("the path is empty".into()),
@@ -95,7 +99,7 @@ pub fn answer(command: &Command) -> Option<String> {
             .join("\n"),
             None => "There is no home folder, so usrfm keeps nothing.".into(),
         },
-        Command::Open(_) | Command::Settings => return None,
+        Command::Open(_) | Command::Settings | Command::Background => return None,
     })
 }
 
@@ -115,6 +119,8 @@ mod tests {
         assert_eq!(read(&["--", "--help"]), open("--help"));
         assert_eq!(read(&["--settings"]), Ok(Command::Settings));
         assert_eq!(read(&["--paths"]), Ok(Command::Paths));
+        #[cfg(target_os = "linux")]
+        assert_eq!(read(&["--background"]), Ok(Command::Background));
         assert_eq!(read(&["/tmp", "-h"]), Ok(Command::Help));
         assert_eq!(read(&["-V"]), Ok(Command::Version));
         assert_eq!(read(&[root::OPTION, "DISPLAY=:0", "/root"]), open("/root"));
