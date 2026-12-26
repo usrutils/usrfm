@@ -13,10 +13,10 @@ SPDX-License-Identifier: EUPL-1.2
 <p align="center">Cross-Platform File Manager with some good looks, and speed.</p>
 
 <p align="center">
-  <a href="http://fm.usrutils.org">Website</a> ·
+  <a href="https://fm.usrutils.org">Website</a> ·
   <a href="https://github.com/usrutils/usrfm/releases">Downloads</a> ·
-  <a href="http://fm.usrutils.org/guide/first-steps/">First steps</a> ·
-  <a href="http://fm.usrutils.org/plugins/">Plugins</a>
+  <a href="https://fm.usrutils.org/guide/first-steps/">First steps</a> ·
+  <a href="https://fm.usrutils.org/plugins/">Plugins</a>
 </p>
 
 <picture>
@@ -83,15 +83,15 @@ Also in there:
 
 | | |
 |---|---|
-| [First steps](http://fm.usrutils.org/guide/first-steps/) | The window and the most important keys |
-| [Settings file](http://fm.usrutils.org/reference/settings/) | Every setting in `settings.toml` |
-| [Right-click menu](http://fm.usrutils.org/customize/context-menu/) and [sidebar](http://fm.usrutils.org/customize/sidebar/) | Your own entries |
-| [Write a plugin](http://fm.usrutils.org/plugins/) | Add actions, columns and previews in any language |
-| [Make an icon pack](http://fm.usrutils.org/icon-packs/) | From SVG files, Iconify or a Linux icon theme |
-| [Command line](http://fm.usrutils.org/reference/command-line/) | `usrfm --help` in more words |
-| [Files and privacy](http://fm.usrutils.org/reference/files/) | What usrfm writes, and where |
-| [Memory and start time](http://fm.usrutils.org/reference/memory/) | What the quick start costs, and how to turn it off |
-| [Versions](http://fm.usrutils.org/versions/) | Why it is called `1-rw` |
+| [First steps](https://fm.usrutils.org/guide/first-steps/) | The window and the most important keys |
+| [Settings file](https://fm.usrutils.org/reference/settings/) | Every setting in `settings.toml` |
+| [Right-click menu](https://fm.usrutils.org/customize/context-menu/) and [sidebar](https://fm.usrutils.org/customize/sidebar/) | Your own entries |
+| [Write a plugin](https://fm.usrutils.org/plugins/) | Add actions, columns and previews in any language |
+| [Make an icon pack](https://fm.usrutils.org/icon-packs/) | From SVG files, Iconify or a Linux icon theme |
+| [Command line](https://fm.usrutils.org/reference/command-line/) | `usrfm --help` in more words |
+| [Files and privacy](https://fm.usrutils.org/reference/files/) | What usrfm writes, and where |
+| [Memory and start time](https://fm.usrutils.org/reference/memory/) | What the quick start costs, and how to turn it off |
+| [Versions](https://fm.usrutils.org/versions/) | Why it is called `1-rw` |
 
 ## Planned
 
