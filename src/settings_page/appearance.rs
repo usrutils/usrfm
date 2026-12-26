@@ -90,6 +90,9 @@ impl Explorer {
                 theme,
             )
             .into_any_element(),
+            setting("Logo", "At the top left of the window", theme)
+                .child(self.toggle("logo", |settings| &mut settings.appearance.logo, theme, cx))
+                .into_any_element(),
             setting(
                 "Animations",
                 "Short movements when something changes",

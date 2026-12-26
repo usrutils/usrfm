@@ -5955,6 +5955,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ebe31c61260d7bc4bfc204a2d096c428a4c9ef59ca48bfa693d17fec4f129ad"
 dependencies = [
  "libc",
+ "memchr",
+ "ntapi",
  "objc2-core-foundation",
  "objc2-io-kit",
  "objc2-open-directory",

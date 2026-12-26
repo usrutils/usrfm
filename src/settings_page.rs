@@ -256,7 +256,12 @@ impl Explorer {
         }
     }
 
-    pub fn settings_page(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+    pub fn settings_page(
+        &self,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let open = self.settings_view.category;
         let narrow = self.settings_view.narrow.get();
         let rows = match open {
@@ -270,7 +275,7 @@ impl Explorer {
             Category::Keymap => Vec::new(),
             Category::Menu => self.menu_settings(narrow, theme, cx),
             Category::File => self.settings_file(theme, cx),
-            Category::About => self.about(theme, cx),
+            Category::About => self.about(theme, window, cx),
         };
         let content = div()
             .w_full()

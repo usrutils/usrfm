@@ -642,6 +642,26 @@ fn typed_paths() {
 }
 
 #[gpui::test]
+fn received_file_shows_up(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page("sub"), cx);
+    cx.dispatch_action(ReceiveWormhole);
+    cx.run_until_parked();
+    let Page::Folder(dir) = files.page("sub") else {
+        unreachable!()
+    };
+    let path = dir.join("received.txt");
+    std::fs::write(&path, "").unwrap();
+    view.update(cx, |this, cx| {
+        let (panel, _) = this.wormhole.as_ref().unwrap();
+        let event = crate::wormhole_panel::PanelEvent::Received(path.clone());
+        panel.update(cx, |_, cx| cx.emit(event));
+    });
+    cx.run_until_parked();
+    assert_eq!(view.read_with(cx, |this, _| this.selected_paths()), [path]);
+}
+
+#[gpui::test]
 fn wormhole_dialog_keeps_the_keys(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, files.page("sub"), cx);

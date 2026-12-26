@@ -63,6 +63,8 @@ pub struct Appearance {
     pub font_size: f32,
     pub animations: bool,
     pub home: HomeName,
+    /// The logo at the top left.
+    pub logo: bool,
 }
 
 /// What the address bar calls the home folder.
@@ -350,6 +352,7 @@ impl Default for Appearance {
             font_size: 13.,
             animations: true,
             home: HomeName::default(),
+            logo: true,
         }
     }
 }
@@ -390,17 +393,20 @@ impl Default for Sidebar {
     }
 }
 
-/// A missing file means default settings.
+/// A missing file means default settings, or in a root window the look of the user.
 pub fn load(path: &Path) -> Result<Settings, String> {
     let text = match fs::read_to_string(path) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Settings::default()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            let look = crate::root::look_of_user();
+            return look.map_or_else(|| Ok(Settings::default()), parse);
+        }
         Err(error) => return Err(error.to_string()),
     };
     parse(&text)
 }
 
-fn parse(text: &str) -> Result<Settings, String> {
+pub fn parse(text: &str) -> Result<Settings, String> {
     let mut settings: Settings =
         toml_edit::de::from_str(text).map_err(|error| error.to_string())?;
     // NaN would survive clamp and break the layout.

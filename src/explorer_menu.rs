@@ -14,6 +14,7 @@ use crate::launch;
 use crate::menu::{Item, Menu};
 use crate::settings::{Column, Columns};
 use crate::settings_page::menu_editor;
+use crate::theme::Theme;
 use crate::window::open_window;
 use crate::wormhole_panel::PanelEvent;
 
@@ -162,7 +163,7 @@ impl Explorer {
             }
             BuiltIn::OpenAsRoot => {
                 let folder = if target.is_dir() { target } else { dir };
-                self.open_as_root(folder, cx);
+                self.open_as_root(folder, Theme::of(window).dark, cx);
             }
             BuiltIn::CopyAbsolutePath if paths.is_empty() => copy(&[dir], cx),
             BuiltIn::CopyAbsolutePath => copy(paths, cx),
@@ -183,8 +184,9 @@ impl Explorer {
         }
     }
 
-    pub(super) fn open_as_root(&mut self, dir: &Path, cx: &mut Context<Self>) {
-        if let Err(error) = crate::root::open(dir) {
+    pub(super) fn open_as_root(&mut self, dir: &Path, dark: bool, cx: &mut Context<Self>) {
+        let look = crate::root::look(&self.settings, dark);
+        if let Err(error) = crate::root::open(dir, &look) {
             self.report(format!("Cannot open a root window: {error}"), cx);
         }
     }
@@ -266,6 +268,14 @@ impl Explorer {
             }
             PanelEvent::Settings(servers) => {
                 this.change_now(|settings| settings.wormhole = servers.clone(), cx);
+            }
+            PanelEvent::Received(path) => {
+                if let Page::Folder(dir) = &this.page
+                    && path.parent() == Some(dir)
+                {
+                    this.select_path = Some(path.clone());
+                    this.read_folder(cx);
+                }
             }
             PanelEvent::Show(path) => {
                 if let Some(parent) = path.parent() {

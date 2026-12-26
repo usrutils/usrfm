@@ -96,7 +96,9 @@ impl Explorer {
                     .flex_none()
                     .pl(px(20. + MAC_BUTTONS))
                     // The file cursor in the logo is taller than the letters.
-                    .child(img(Arc::clone(logo)).h(px(26.)).w(px(96.2))),
+                    .when(self.settings.appearance.logo, |corner| {
+                        corner.child(img(Arc::clone(logo)).h(px(26.)).w(px(96.2)))
+                    }),
             )
             .child(
                 self.tool("back", Icon::Back, !self.back.is_empty(), theme)

@@ -74,6 +74,8 @@ extensions = ["png", "jpg"]
 
 usrfm reads the settings again when you switch back to its window. The views of single folders are in `overrides.db` next to them. The cache holds thumbnails as files named by UUIDv7, with `cache.db` as the index.
 
+When usrfm crashes, it writes a report to the `crashes` folder next to `state.db`. It sends nothing. **Settings > About** opens that folder and copies the details of your system for a bug report.
+
 ## Planned
 
 The first usable version should have:

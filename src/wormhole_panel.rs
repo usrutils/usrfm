@@ -40,6 +40,8 @@ pub enum PanelEvent {
     Settings(settings::Wormhole),
     /// The user wants another folder than the open one. Answer with `accept`.
     AskFolder,
+    /// This file has arrived.
+    Received(PathBuf),
     /// Show this file in its folder.
     Show(PathBuf),
 }
@@ -262,7 +264,12 @@ impl WormholePanel {
                 self.speed.add(Instant::now(), done);
                 self.stage = Stage::Moving { done, total };
             }
-            Event::Done(path) => self.finish(Stage::Done(path)),
+            Event::Done(path) => {
+                if let Some(path) = &path {
+                    cx.emit(PanelEvent::Received(path.clone()));
+                }
+                self.finish(Stage::Done(path));
+            }
             Event::Failed(text) => self.finish(Stage::Failed(text)),
             Event::Cancelled => cx.emit(PanelEvent::Close),
         }

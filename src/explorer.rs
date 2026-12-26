@@ -239,6 +239,7 @@ impl Explorer {
         explorer.load_menu(cx);
         let start = start.unwrap_or_else(|| explorer.start_page());
         explorer.show(start, cx);
+        crate::report::remember(&crate::report::details(&explorer.settings, window, cx));
         window.focus(&explorer.focus, cx);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
@@ -952,7 +953,7 @@ impl Render for Explorer {
         let page = match self.page {
             Page::Computer => self.computer_page(theme, cx),
             Page::Folder(_) => self.folder_page(theme, cx),
-            Page::Settings => self.settings_page(theme, cx),
+            Page::Settings => self.settings_page(theme, window, cx),
         };
         let content =
             div()

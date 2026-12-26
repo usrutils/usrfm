@@ -502,9 +502,9 @@ impl Explorer {
                 return message.into_any_element();
             }
             let open = crate::widgets::button("Open as root", theme).on_click(cx.listener(
-                |this, _, _, cx| {
+                move |this, _, _, cx| {
                     if let Some(dir) = this.dir() {
-                        this.open_as_root(&dir, cx);
+                        this.open_as_root(&dir, theme.dark, cx);
                     }
                 },
             ));

@@ -25,6 +25,7 @@ mod overrides;
 mod path_dialog;
 mod paths;
 mod places;
+mod report;
 mod root;
 mod settings;
 mod settings_page;
@@ -44,6 +45,9 @@ use gpui::App;
 
 fn main() {
     root::take_display();
+    if let Some(paths) = paths::Paths::of_user() {
+        report::catch_crashes(report::folder(&paths.state));
+    }
     let start = match std::env::args_os().nth(1).map(PathBuf::from) {
         // `take_display` reads these.
         Some(option) if option.as_os_str() == root::OPTION => std::env::args_os()

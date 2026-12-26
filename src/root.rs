@@ -8,15 +8,20 @@
 
 use std::ffi::OsString;
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 use std::{env, io};
 
 use gpui::{Div, FontWeight, div, prelude::*, px};
 
+use crate::settings::{Appearance, Settings, ThemeChoice};
 use crate::theme::Theme;
 
-/// `usrfm --root-window WAYLAND_DISPLAY=… DISPLAY=… FOLDER`
+/// `usrfm --root-window WAYLAND_DISPLAY=… DISPLAY=… USRFM_LOOK=… FOLDER`
 pub const OPTION: &str = "--root-window";
+
+/// The look of the user's window as TOML. Root has settings of its own, usually none.
+const LOOK: &str = "USRFM_LOOK";
+static LOOK_OF_USER: OnceLock<String> = OnceLock::new();
 
 /// Nothing else is taken over from the arguments.
 const DISPLAY: [&str; 3] = ["WAYLAND_DISPLAY", "DISPLAY", "XAUTHORITY"];
@@ -42,9 +47,9 @@ pub fn is_possible() -> bool {
     *HAS_PKEXEC && !is_root()
 }
 
-pub fn open(dir: &Path) -> io::Result<()> {
+pub fn open(dir: &Path, look: &str) -> io::Result<()> {
     let program = env::current_exe()?;
-    let args = arguments(dir, |name| env::var_os(name));
+    let args = arguments(dir, look, |name| env::var_os(name));
     // The folder itself may be closed to us, so start somewhere else.
     crate::launch::spawn(
         "pkexec",
@@ -53,7 +58,33 @@ pub fn open(dir: &Path) -> io::Result<()> {
     )
 }
 
-fn arguments(dir: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Vec<OsString> {
+/// Only how it looks: programs, folders and an own icon pack stay behind.
+pub fn look(settings: &Settings, dark: bool) -> String {
+    let theme = if dark {
+        ThemeChoice::Dark
+    } else {
+        ThemeChoice::Light
+    };
+    let mut look = Settings {
+        appearance: Appearance {
+            theme,
+            ..settings.appearance.clone()
+        },
+        ..Settings::default()
+    };
+    if settings.icons.pack != "custom" {
+        look.icons = settings.icons.clone();
+        look.icons.custom = None;
+    }
+    toml_edit::ser::to_string(&look).unwrap_or_default()
+}
+
+/// For a root window without a settings file.
+pub fn look_of_user() -> Option<&'static str> {
+    LOOK_OF_USER.get().map(String::as_str)
+}
+
+fn arguments(dir: &Path, look: &str, variable: impl Fn(&str) -> Option<OsString>) -> Vec<OsString> {
     let mut args = vec![OPTION.into()];
     for name in DISPLAY {
         let Some(mut value) = variable(name).filter(|value| !value.is_empty()) else {
@@ -70,6 +101,7 @@ fn arguments(dir: &Path, variable: impl Fn(&str) -> Option<OsString>) -> Vec<OsS
         arg.push(value);
         args.push(arg);
     }
+    args.push(format!("{LOOK}={look}").into());
     args.push(dir.into());
     args
 }
@@ -86,7 +118,9 @@ pub fn take_display() {
         let Some((name, value)) = arg.to_str().and_then(|arg| arg.split_once('=')) else {
             continue;
         };
-        if DISPLAY.contains(&name) {
+        if name == LOOK {
+            LOOK_OF_USER.set(value.to_string()).ok();
+        } else if DISPLAY.contains(&name) {
             // SAFETY: `main` calls this first, so no other thread reads the variables.
             unsafe { env::set_var(name, value) };
         }
@@ -123,8 +157,24 @@ mod tests {
             _ => None,
         };
         assert_eq!(
-            arguments(Path::new("/root"), variable),
-            [OPTION, "WAYLAND_DISPLAY=/run/user/1000/wayland-0", "/root"]
+            arguments(Path::new("/root"), "x = 1", variable),
+            [
+                OPTION,
+                "WAYLAND_DISPLAY=/run/user/1000/wayland-0",
+                "USRFM_LOOK=x = 1",
+                "/root"
+            ]
         );
+    }
+
+    #[test]
+    fn looks_like_the_window_of_the_user() {
+        let mut settings = Settings::default();
+        settings.appearance.accent = Some("#8b61e3".into());
+        settings.open.terminal = vec!["own-terminal".into()];
+        let look = crate::settings::parse(&look(&settings, true)).unwrap();
+        assert_eq!(look.appearance.theme, ThemeChoice::Dark);
+        assert_eq!(look.appearance.accent.as_deref(), Some("#8b61e3"));
+        assert_eq!(look.open, Settings::default().open);
     }
 }
