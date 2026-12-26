@@ -123,6 +123,7 @@ pub struct Explorer {
     menu_nodes: Vec<Node>,
     wormhole: Option<(Entity<WormholePanel>, Subscription)>,
     previews: Previews,
+    work: Work,
     /// The path was just copied.
     copied: bool,
     pub recent: Vec<PathBuf>,
@@ -216,6 +217,7 @@ impl Explorer {
             menu_nodes: Vec::new(),
             wormhole: None,
             previews: Previews::new(cx),
+            work: Work::new(window, cx),
             copied: false,
             recent: Vec::new(),
             state: None,
@@ -243,6 +245,7 @@ impl Explorer {
         explorer.show(start, cx);
         crate::report::remember(&crate::report::details(&explorer.settings, window, cx));
         window.focus(&explorer.focus, cx);
+        window.on_window_should_close(cx, crate::operations::may_close);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
             .detach();
         // The focused button of a page is gone when another page opens.
@@ -296,6 +299,7 @@ impl Explorer {
         self.selected.clear();
         self.cursor = None;
         self.press = None;
+        self.work.leave();
         self.strip = 0;
         self.address = None;
         self.error = None;
@@ -341,6 +345,7 @@ impl Explorer {
                 let selected: std::collections::HashSet<_> = selected
                     .into_iter()
                     .chain(this.select_path.take())
+                    .chain(std::mem::take(&mut this.work.select))
                     .collect();
                 this.expanded.clear();
                 this.found = None;
@@ -377,6 +382,7 @@ impl Explorer {
                 if let Some(ix) = this.cursor.filter(|_| this.selected.len() == 1) {
                     this.select_only(ix, cx);
                 }
+                this.scroll_to_cursor();
                 this.add_up_folders(false, cx);
                 this.read_facts(cx);
                 this.search_again(cx);
@@ -912,8 +918,12 @@ impl Explorer {
 mod computer;
 #[path = "explorer_menu.rs"]
 mod explorer_menu;
+#[path = "file_actions.rs"]
+mod file_actions;
 #[path = "files.rs"]
 mod files;
+#[path = "operations_view.rs"]
+mod operations_view;
 #[path = "preview_view.rs"]
 mod preview_view;
 #[path = "search.rs"]
@@ -923,6 +933,7 @@ mod tree;
 #[path = "view.rs"]
 mod view;
 
+use file_actions::{Spot, Work};
 use files::{Pictures, Press, Resize};
 use preview_view::Previews;
 use search::Search;
@@ -956,6 +967,7 @@ impl Render for Explorer {
         };
         self.list_width = window.viewport_size().width - shadow - px(view::SIDEBAR + 10.);
         self.prepare_preview(window, cx);
+        self.continue_rename(window, cx);
         let page = match self.page {
             Page::Computer => self.computer_page(theme, cx),
             Page::Folder(_) => {
@@ -965,7 +977,7 @@ impl Render for Explorer {
             Page::Settings => self.settings_page(theme, window, cx),
         };
         let content =
-            div()
+            self.with_file_actions(div(), cx)
                 .track_focus(&self.focus)
                 .on_action(cx.listener(Self::go_back))
                 .on_action(cx.listener(Self::go_forward))
@@ -1135,8 +1147,16 @@ impl Render for Explorer {
                                 .bg(theme.panel)
                                 .border_1()
                                 .border_color(theme.border)
+                                .when(self.is_page_target(cx), |panel| {
+                                    panel.border_color(theme.accent)
+                                })
                                 .child(fade_in(
-                                    div().flex_1().min_h_0().flex().flex_col().child(page),
+                                    self.takes_files(div(), Spot::Page, cx)
+                                        .flex_1()
+                                        .min_h_0()
+                                        .flex()
+                                        .flex_col()
+                                        .child(page),
                                     SharedString::from(format!("page {:?}", self.page)),
                                 ))
                                 .children(self.problem.clone().map(|text| {
@@ -1148,6 +1168,7 @@ impl Render for Explorer {
                                         .border_color(theme.border)
                                         .child(crate::widgets::problem(text, theme))
                                 }))
+                                .children(self.operations_strip(theme, window, cx))
                                 .children(self.status_bar(theme, cx)),
                         ),
                 )
@@ -1159,6 +1180,7 @@ impl Render for Explorer {
             .child(content)
             .children(self.quick_look(theme, window, cx))
             .children(self.wormhole.as_ref().map(|(panel, _)| panel.clone()))
+            .children(self.above_the_files(theme, window, cx))
             .children(self.path_dialog.as_ref().map(|(dialog, _)| dialog.clone()));
         frame(content, theme, window)
     }

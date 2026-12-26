@@ -167,6 +167,57 @@ fn about(action: BuiltIn) -> (&'static str, Option<Icon>, &'static str) {
             None,
             "Shows or hides the preview beside the files.",
         ),
+        BuiltIn::Cut => (
+            "Cut",
+            Some(Icon::Cut),
+            "Moves the selection when you paste it.",
+        ),
+        BuiltIn::Copy => (
+            "Copy",
+            Some(Icon::Copy),
+            "Copies the selection when you paste it.",
+        ),
+        BuiltIn::Paste => (
+            "Paste",
+            Some(Icon::Paste),
+            "Puts copied or cut files into the open folder.",
+        ),
+        BuiltIn::Rename => ("Rename", Some(Icon::Rename), "Changes the name in place."),
+        BuiltIn::Trash => (
+            "Move to trash",
+            Some(Icon::Trash),
+            "Moves the selection to the trash of your system.",
+        ),
+        BuiltIn::NewFolder => (
+            "New folder",
+            Some(Icon::Folder),
+            "Makes a folder and lets you type its name.",
+        ),
+        BuiltIn::NewText => (
+            "New text file",
+            Some(Icon::Text),
+            "Makes an empty .txt file.",
+        ),
+        BuiltIn::NewMarkdown => (
+            "New Markdown file",
+            Some(Icon::Text),
+            "Makes an empty .md file.",
+        ),
+        BuiltIn::NewDocument => (
+            "New document",
+            Some(Icon::Documents),
+            "Makes an empty OpenDocument text (.odt).",
+        ),
+        BuiltIn::NewSpreadsheet => (
+            "New spreadsheet",
+            Some(Icon::Documents),
+            "Makes an empty OpenDocument spreadsheet (.ods).",
+        ),
+        BuiltIn::NewPresentation => (
+            "New presentation",
+            Some(Icon::Documents),
+            "Makes an empty OpenDocument presentation (.odp).",
+        ),
         BuiltIn::OpenAsRoot => (
             "Open as root",
             Some(Icon::Lock),

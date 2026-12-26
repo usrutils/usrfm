@@ -164,7 +164,11 @@ pub fn window_buttons(theme: Theme, window: &Window) -> Option<impl IntoElement 
                     "M1.5 1.5L10.5 10.5M10.5 1.5L1.5 10.5",
                     WindowControlArea::Close,
                 )
-                .on_click(|_, window, _| window.remove_window()),
+                .on_click(|_, window, cx| {
+                    if crate::operations::may_close(window, cx) {
+                        window.remove_window();
+                    }
+                }),
             ),
     )
 }

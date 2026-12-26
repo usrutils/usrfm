@@ -5,8 +5,11 @@
 //! sequence are separated by spaces, like `g g`.
 
 use std::collections::BTreeMap;
+use std::rc::Rc;
 
-use gpui::{App, KeyBinding, KeybindingKeystroke, Keystroke, OperatingSystem};
+use gpui::{
+    App, KeyBinding, KeyBindingContextPredicate, KeybindingKeystroke, Keystroke, OperatingSystem,
+};
 
 use crate::actions::COMMANDS;
 use crate::settings::{Keymap, Preset};
@@ -41,6 +44,13 @@ const USRFM: Table = &[
     ("copy-relative-path", &["ctrl-alt-c"]),
     ("wormhole-send", &["ctrl-shift-s"]),
     ("wormhole-receive", &["ctrl-shift-r"]),
+    ("copy", &["ctrl-c"]),
+    ("cut", &["ctrl-x"]),
+    ("paste", &["ctrl-v"]),
+    ("rename", &["f2"]),
+    ("trash", &["delete"]),
+    ("new-folder", &["ctrl-shift-n"]),
+    ("undo", &["ctrl-z"]),
     ("select-up", &["up"]),
     ("select-down", &["down"]),
     ("select-left", &["left"]),
@@ -93,6 +103,13 @@ const MACOS: Table = &[
     ("copy-relative-path", &["cmd-alt-shift-c"]),
     ("wormhole-send", &["cmd-shift-s"]),
     ("wormhole-receive", &["cmd-shift-r"]),
+    ("copy", &["cmd-c"]),
+    ("cut", &["cmd-x"]),
+    ("paste", &["cmd-v"]),
+    ("rename", &["enter", "f2"]),
+    ("trash", &["cmd-backspace", "delete"]),
+    ("new-folder", &["cmd-shift-n"]),
+    ("undo", &["cmd-z"]),
     ("select-first", &["alt-up", "home"]),
     ("select-last", &["alt-down", "end"]),
     ("extend-first", &["alt-shift-up", "shift-home"]),
@@ -116,7 +133,13 @@ const VIM: Table = &[
     ("address", &[":", "ctrl-l", "f6"]),
     ("search", &["/", "ctrl-f"]),
     ("open", &["enter", "o"]),
-    ("copy-path", &["y y", "ctrl-shift-c"]),
+    ("copy", &["y y", "ctrl-c"]),
+    ("cut", &["x", "ctrl-x"]),
+    ("paste", &["p", "ctrl-v"]),
+    ("rename", &["r", "f2"]),
+    ("trash", &["d d", "delete"]),
+    ("undo", &["u", "ctrl-z"]),
+    ("copy-path", &["y p", "ctrl-shift-c"]),
     ("copy-relative-path", &["y r", "ctrl-alt-c"]),
     ("select-up", &["k", "up"]),
     ("select-down", &["j", "down"]),
@@ -304,6 +327,15 @@ pub fn starts_with(keys: &str, pressed: &[Keystroke]) -> bool {
         })
 }
 
+const NO_INPUT: &str = "!Input";
+
+/// The key would write something in a text field.
+fn types_text(stroke: &Keystroke) -> bool {
+    let modifiers = &stroke.modifiers;
+    let is_plain = !modifiers.control && !modifiers.alt && !modifiers.platform;
+    is_plain && (stroke.key.chars().count() == 1 || stroke.key == "space")
+}
+
 /// The bindings, and what is wrong with the keymap in words for people.
 pub fn bindings(keymap: &Keymap, cx: &App) -> (Vec<KeyBinding>, Vec<String>) {
     let mut bindings = Vec::new();
@@ -325,8 +357,12 @@ pub fn bindings(keymap: &Keymap, cx: &App) -> (Vec<KeyBinding>, Vec<String>) {
             };
             let mut forms = vec![keys];
             forms.extend(write(&strokes).filter(|form| *form != forms[0]));
+            // In a text field, letters are text.
+            let place = strokes.first().is_some_and(types_text).then_some(NO_INPUT);
             for form in forms {
-                match KeyBinding::load(&form, (command.action)(), None, false, None, cx) {
+                let place = place.and_then(|place| KeyBindingContextPredicate::parse(place).ok());
+                let place = place.map(Rc::new);
+                match KeyBinding::load(&form, (command.action)(), place, false, None, cx) {
                     Ok(binding) => bindings.push(binding),
                     Err(error) => problems.push(format!("{}: {error}", command.name)),
                 }

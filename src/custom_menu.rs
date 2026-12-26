@@ -32,6 +32,68 @@ const MAX_FILE: u64 = 64 * 1024;
 /// What a new user finds in the folder. The gaps in the numbers leave room for own entries.
 const STANDARD: &[(&str, &str)] = &[
     (
+        "05-New/10-folder.toml",
+        r#"# Makes a folder and lets you type its name.
+name = "Folder"
+action = "new-folder"
+icon = "folder"
+show_for = "empty"
+"#,
+    ),
+    (
+        "05-New/15-separator.toml",
+        "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\nshow_for = \"empty\"\n",
+    ),
+    (
+        "05-New/20-text-file.toml",
+        r#"# Makes an empty text file.
+name = "Text file"
+action = "new-text-file"
+icon = "text"
+show_for = "empty"
+"#,
+    ),
+    (
+        "05-New/25-markdown-file.toml",
+        r#"# Makes an empty Markdown file.
+name = "Markdown file"
+action = "new-markdown-file"
+icon = "text"
+show_for = "empty"
+"#,
+    ),
+    (
+        "05-New/30-document.toml",
+        r#"# Makes an empty OpenDocument text for LibreOffice, Word and others.
+name = "Document"
+action = "new-document"
+icon = "documents"
+show_for = "empty"
+"#,
+    ),
+    (
+        "05-New/35-spreadsheet.toml",
+        r#"# Makes an empty OpenDocument spreadsheet.
+name = "Spreadsheet"
+action = "new-spreadsheet"
+icon = "documents"
+show_for = "empty"
+"#,
+    ),
+    (
+        "05-New/40-presentation.toml",
+        r#"# Makes an empty OpenDocument presentation.
+name = "Presentation"
+action = "new-presentation"
+icon = "documents"
+show_for = "empty"
+"#,
+    ),
+    (
+        "07-separator.toml",
+        "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\nshow_for = \"empty\"\n",
+    ),
+    (
         "10-open.toml",
         r#"# Opens the selected files and folders.
 # This menu is made of the files in this folder. Change, delete or add files as you like.
@@ -79,6 +141,37 @@ icon = "lock"
     ),
     (
         "30-separator.toml",
+        "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
+    ),
+    (
+        "32-cut.toml",
+        r#"# Moves the selection to where you paste it.
+name = "Cut"
+action = "cut"
+icon = "cut"
+show_for = "selection"
+"#,
+    ),
+    (
+        "34-copy.toml",
+        r#"# Copies the selection to where you paste it.
+name = "Copy"
+action = "copy"
+icon = "copy"
+show_for = "selection"
+"#,
+    ),
+    (
+        "36-paste.toml",
+        r#"# Puts what was cut or copied into the open folder, or into the selected one.
+name = "Paste"
+action = "paste"
+icon = "paste"
+show_for = "folders"
+"#,
+    ),
+    (
+        "38-separator.toml",
         "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
     ),
     (
@@ -130,6 +223,28 @@ show_for = "empty"
         "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
     ),
     (
+        "62-rename.toml",
+        r#"# Changes the name of the selected file or folder.
+name = "Rename"
+action = "rename"
+icon = "rename"
+show_for = "selection"
+"#,
+    ),
+    (
+        "64-move-to-trash.toml",
+        r#"# Moves the selection to the trash of your system.
+name = "Move to trash"
+action = "trash"
+icon = "trash"
+show_for = "selection"
+"#,
+    ),
+    (
+        "66-separator.toml",
+        "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
+    ),
+    (
         "70-select-all.toml",
         r#"# Selects everything in the open folder.
 name = "Select all"
@@ -163,6 +278,18 @@ show_for = "empty"
 "#,
     ),
 ];
+
+/// Changes when there are new standard entries. The number is kept in the menu folder, so
+/// everyone gets them once and can delete them for good.
+const VERSION: u32 = 2;
+const VERSION_FILE: &str = ".version";
+/// The version that brought an entry, by the number of its file.
+const NEW_ENTRIES: &[(u32, &[&str])] = &[(
+    2,
+    &[
+        "05", "07", "12", "25", "32", "34", "36", "38", "62", "64", "66", "77",
+    ],
+)];
 
 macro_rules! built_ins {
     ($($action:ident => $name:literal),+ $(,)?) => {
@@ -200,6 +327,17 @@ built_ins! {
     Receive => "receive-with-wormhole",
     Preview => "preview",
     TogglePreviewPane => "toggle-preview-pane",
+    Cut => "cut",
+    Copy => "copy",
+    Paste => "paste",
+    Rename => "rename",
+    Trash => "trash",
+    NewFolder => "new-folder",
+    NewText => "new-text-file",
+    NewMarkdown => "new-markdown-file",
+    NewDocument => "new-document",
+    NewSpreadsheet => "new-spreadsheet",
+    NewPresentation => "new-presentation",
     Separator => "separator",
 }
 
@@ -213,6 +351,8 @@ pub struct State {
     pub pane_shown: bool,
     /// Shortcuts as shown on the right.
     pub keys: Vec<(BuiltIn, SharedString)>,
+    /// Shown, but not possible at the moment.
+    pub off: Vec<BuiltIn>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -307,8 +447,22 @@ pub fn load_or_standard(dir: &Path) -> Vec<Node> {
 
 /// The standard entries without any files.
 pub fn standard() -> Vec<Node> {
-    let parsed = STANDARD.iter().map(|(file, text)| parse(file, text));
-    parsed.collect()
+    let mut nodes: Vec<Node> = Vec::new();
+    for (path, text) in STANDARD {
+        let Some((folder, file)) = path.split_once('/') else {
+            nodes.push(parse(path, text));
+            continue;
+        };
+        let node = parse(file, text);
+        match nodes.last_mut() {
+            Some(Node::Folder { name, nodes }) if name == shown_name(folder) => nodes.push(node),
+            _ => nodes.push(Node::Folder {
+                name: shown_name(folder).into(),
+                nodes: vec![node],
+            }),
+        }
+    }
+    nodes
 }
 
 /// Creates the folder with the standard entries, if there is none.
@@ -318,7 +472,7 @@ pub fn write_defaults(dir: &Path) -> io::Result<()> {
     let _writing = WRITING.lock();
     // Does not follow links: a broken link is also something the user made.
     if fs::symlink_metadata(dir).is_ok() {
-        return Ok(());
+        return add_new_entries(dir);
     }
     let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -343,9 +497,40 @@ pub fn write_defaults(dir: &Path) -> io::Result<()> {
 fn fill(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     for (name, text) in STANDARD {
-        let mut file = fs::File::create(dir.join(name))?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
+        write_entry(dir, name, text)?;
+    }
+    fs::write(dir.join(VERSION_FILE), format!("{VERSION}\n"))
+}
+
+/// Never replaces a file of the user.
+fn write_entry(dir: &Path, name: &str, text: &str) -> io::Result<()> {
+    let path = dir.join(name);
+    fs::create_dir_all(path.parent().unwrap_or(dir))?;
+    let mut file = match fs::File::create_new(path) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(()),
+        file => file?,
+    };
+    file.write_all(text.as_bytes())?;
+    file.sync_all()
+}
+
+/// Adds the entries that are newer than the folder.
+fn add_new_entries(dir: &Path) -> io::Result<()> {
+    let version = fs::read_to_string(dir.join(VERSION_FILE)).unwrap_or_default();
+    let version = version.trim().parse().unwrap_or(1);
+    if !dir.is_dir() || version >= VERSION {
+        return Ok(());
+    }
+    // The number first: after a failure, missing entries are better than ones that come back.
+    fs::write(dir.join(VERSION_FILE), format!("{VERSION}\n"))?;
+    let is_new = |name: &str| {
+        let newer = NEW_ENTRIES.iter().filter(|(since, _)| *since > version);
+        newer
+            .flat_map(|(_, new)| *new)
+            .any(|new| name.starts_with(new))
+    };
+    for (name, text) in STANDARD.iter().filter(|(name, _)| is_new(name)) {
+        write_entry(dir, name, text)?;
     }
     Ok(())
 }
@@ -669,6 +854,7 @@ fn built_in(action: BuiltIn, entry: &Entry, state: &State, on_built_in: OnBuiltI
         on_built_in(action, window, cx);
     })
     .icon(entry.icon)
+    .enabled(!state.off.contains(&action))
     .checked(match action {
         BuiltIn::ToggleHidden => state.hidden_shown,
         BuiltIn::TogglePreviewPane => state.pane_shown,

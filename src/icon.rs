@@ -45,10 +45,10 @@ macro_rules! icons {
 
 icons! {
     Archive => "archive", Back => "back", Check => "check", Chevron => "chevron", Code => "code",
-    Computer => "computer", Copy => "copy", Desktop => "desktop", Disk => "disk", Documents => "documents",
+    Add => "add", Computer => "computer", Copy => "copy", Cut => "cut", Desktop => "desktop", Disk => "disk", Documents => "documents",
     Downloads => "downloads", File => "file", Folder => "folder", Forward => "forward",
-    Hidden => "hidden", Home => "home", Info => "info", Lock => "lock", Menu => "menu", Music => "music", Pictures => "pictures",
-    Refresh => "refresh", Search => "search", Settings => "settings", Terminal => "terminal", Text => "text", Up => "up", Usb => "usb",
+    Hidden => "hidden", Home => "home", Info => "info", Lock => "lock", Menu => "menu", Music => "music", Paste => "paste", Pictures => "pictures",
+    Refresh => "refresh", Rename => "rename", Search => "search", Settings => "settings", Terminal => "terminal", Text => "text", Trash => "trash", Up => "up", Usb => "usb",
     Videos => "videos", Visible => "visible", Window => "window",
 }
 

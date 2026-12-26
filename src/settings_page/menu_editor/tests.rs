@@ -31,6 +31,8 @@ impl Files {
             "30-Sub/10-c.toml",
             "name = \"Third\"\naction = \"refresh\"\n",
         );
+        // Newer than usrfm, so no standard entries are added.
+        files.add(".version", "999");
         files
     }
 
@@ -52,6 +54,7 @@ impl Files {
         let read = fs::read_dir(self.menu(dir)).unwrap();
         let mut names: Vec<_> = read
             .map(|file| file.unwrap().file_name().into_string().unwrap())
+            .filter(|name| name != ".version")
             .collect();
         names.sort();
         names

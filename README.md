@@ -13,7 +13,7 @@ Cross-Platform File Manager with some good looks, and speed.
 [fm.usrutils.org](https://fm.usrutils.org)
 
 > [!WARNING]
-> usrfm is at an early stage. You can browse and open files, but not copy, move, rename or delete them yet. Everything under "Planned" is still to be built.
+> usrfm is at an early stage. Copying, moving and deleting works and is tested, but few people have used it, so keep a backup. Everything under "Planned" is still to be built.
 
 ## Why
 
@@ -26,6 +26,8 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **My PC:** a card for each disk with its percentage, your own folders and recently opened ones. Each part can be hidden
 - **Views:** details, list, grid and gallery, with thumbnails for images and SVG files. Folders open in place with the arrow in front of them. There are 12 columns to show, move and resize, and usrfm can add up folder sizes. Every folder remembers its view
 - **Previews:** <kbd>Space</kbd> shows the selected file in large, and a pane beside the files can stay open. Works for images, text, code with colors, Markdown and folders
+- **File operations:** copy, cut, paste, drag, rename, trash and undo. usrfm asks before it replaces a file and checks files moved to another disk before it removes the originals
+- **New files:** folder, text, Markdown, and empty documents, spreadsheets and presentations for LibreOffice or Microsoft Office
 - **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder while you type, or finds names in everything below it. Typing without <kbd>Ctrl</kbd>+<kbd>F</kbd> jumps to a name
 - **Selecting:** drag a box, or use <kbd>Ctrl</kbd> and <kbd>Shift</kbd> with the mouse or the arrow keys
 - **Address bar:** click it to type or paste a path, or copy the path with its button
@@ -47,6 +49,10 @@ These are the most important ones. The keymap page lists all of them, records ne
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Show or hide the preview pane |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>Backspace</kbd> | Parent folder |
 | <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Back, forward |
+| <kbd>Ctrl</kbd>+<kbd>C</kbd> <kbd>X</kbd> <kbd>V</kbd> | Copy, cut, paste |
+| <kbd>F2</kbd> | Rename |
+| <kbd>Delete</kbd> | Move to trash |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | Edit the address |
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>4</kbd> | Details, list, grid, gallery |
@@ -86,8 +92,7 @@ The first usable version should have:
 - **Window:** tabs and a split view
 - **Sidebar:** folders you pin and sort into your own categories
 - **Folder icons:** an own icon for one folder
-- **File operations:** copy, move, rename and trash, with undo for move, rename and trash
-- **Transfers:** a queue you can pause, which asks before it overwrites anything
+- **Transfers:** a queue you can pause
 - **Archives:** open zip and tar files like folders, pack and unpack them
 - **Mouse and keyboard:** every action works with either, and a command palette lists them all
 

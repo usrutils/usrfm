@@ -135,6 +135,8 @@ usrfm tells you about mistakes, such as a missing file or an unknown word. The r
 | `visible`, `hidden` | show or hide hidden files |
 | `copy` | copy |
 | `terminal` | open a terminal |
+| `add` | add something |
+| `cut`, `paste`, `rename`, `trash` | the entries of the right-click menu |
 | `window` | open a new window |
 | `menu` | open a menu |
 | `check` | the chosen entry in a list |

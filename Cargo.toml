@@ -28,6 +28,7 @@ syntect = { version = "5", default-features = false, features = ["default-syntax
 sysinfo = { version = "0.40.5", default-features = false, features = ["disk", "system", "user"] }
 tar = { version = "0.4.46", default-features = false }
 toml_edit = { version = "0.25.22", features = ["serde"] }
+trash = "5.2"
 unicode-segmentation = "1.14.0"
 uuid = { version = "1.30.0", features = ["v7"] }
 

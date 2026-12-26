@@ -7,6 +7,7 @@ mod actions;
 mod apps;
 mod custom_menu;
 mod explorer;
+mod file_ops;
 mod finder;
 mod folder_size;
 mod format;
@@ -23,6 +24,7 @@ mod markdown;
 mod menu;
 mod menu_files;
 mod motion;
+mod operations;
 mod overrides;
 mod path_dialog;
 mod paths;
@@ -35,6 +37,7 @@ mod settings_page;
 mod state;
 mod theme;
 mod thumbs;
+mod trash_bin;
 mod typing;
 mod widgets;
 mod window;
@@ -67,7 +70,7 @@ fn main() {
         }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
-                cx.quit();
+                operations::stop_and_quit(cx);
             }
         })
         .detach();

@@ -188,6 +188,13 @@ impl Input {
         cx.notify();
     }
 
+    /// Selects a part. The range is in bytes, between two characters.
+    pub fn select_part(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
+        self.anchor = range.start;
+        self.cursor = range.end;
+        cx.notify();
+    }
+
     /// Shows the text as wrong until the next edit.
     pub fn set_error(&mut self, error: bool, cx: &mut Context<Self>) {
         self.error = error;

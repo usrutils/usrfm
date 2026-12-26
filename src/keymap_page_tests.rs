@@ -212,7 +212,8 @@ fn finds_commands_by_name_and_by_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("ctrl-r");
     assert_eq!(shown(&host, cx), ["refresh"]);
     cx.simulate_keystrokes("y");
-    assert_eq!(shown(&host, cx), ["copy-path", "copy-relative-path"]);
+    let copies = ["copy-path", "copy-relative-path", "copy"];
+    assert_eq!(shown(&host, cx), copies);
     cx.simulate_keystrokes("r");
     assert_eq!(shown(&host, cx), ["copy-relative-path"]);
     cx.simulate_keystrokes("escape");

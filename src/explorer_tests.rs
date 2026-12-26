@@ -356,6 +356,9 @@ fn copies_the_path_and_creates_the_menu_folder(cx: &mut TestAppContext) {
 
     let menu = files.0.join("config/context-menu");
     click(cx, "category Right-click menu");
+    // The whole menu is above the button.
+    cx.simulate_resize(gpui::size(px(1200.), px(2400.)));
+    cx.run_until_parked();
     click(cx, "button Open folder");
     assert!(menu.is_dir());
     assert_eq!(page(&view, cx), Page::Folder(menu));

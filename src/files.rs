@@ -264,6 +264,9 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.stop_drag(window, cx) {
+            return;
+        }
         // Escape first leaves the search, then clears the selection.
         if self.search.is_some() {
             return self.close_search(window, cx);
@@ -329,7 +332,7 @@ impl Explorer {
         }
     }
 
-    fn cell_at(&self, at: Point<Pixels>) -> Option<usize> {
+    pub(super) fn cell_at(&self, at: Point<Pixels>) -> Option<usize> {
         let at = self.to_content(at);
         if f32::from(at.y) < 0. {
             return None;
@@ -339,6 +342,9 @@ impl Explorer {
     }
 
     fn press(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_grabbed() {
+            return window.focus(&self.focus, cx);
+        }
         let ix = self.cell_at(event.position);
         self.press_cell(ix, event, window, cx);
         // A double click has opened something else.
@@ -359,7 +365,7 @@ impl Explorer {
         });
     }
 
-    fn press_cell(
+    pub(super) fn press_cell(
         &mut self,
         ix: Option<usize>,
         event: &MouseDownEvent,
@@ -391,6 +397,9 @@ impl Explorer {
 
     /// The button is up. With single click opening, a click without a box opens the entry.
     pub(super) fn release(&mut self, plain: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.end_grab(plain, window, cx) {
+            return;
+        }
         let Some(press) = self.press.take() else {
             return;
         };
@@ -611,20 +620,22 @@ impl Explorer {
         match self.view {
             View::Details => self.row(ix, cells, theme, cx).into_any_element(),
             View::List => self
-                .highlight(ix, theme)
+                .highlight(ix, theme, cx)
                 .w(px(cells.width))
                 .h(px(cells.height))
                 .px(px(12.))
                 .items_center()
-                .child(self.name(ix, theme, None))
+                .child(self.name(ix, theme, None, cx))
                 .into_any_element(),
             View::Grid | View::Gallery => self.grid_cell(ix, cells, theme, cx).into_any_element(),
         }
     }
 
     /// The box around an entry, with its hover and selected colors.
-    fn highlight(&self, ix: usize, theme: Theme) -> Stateful<Div> {
+    fn highlight(&self, ix: usize, theme: Theme, cx: &gpui::App) -> Stateful<Div> {
         let selected = self.selected.contains(&ix);
+        let path = &self.entries[self.shown[ix]].path;
+        let cut = self.work.operations.read(cx).cut_files();
         let dragging = self.press.as_ref().is_some_and(|press| press.is_box);
         let in_rows = self.view != View::Gallery && self.cells().columns == 1;
         let joins = |other: Option<usize>| {
@@ -639,29 +650,58 @@ impl Explorer {
             .rounded_t(px(if joins(ix.checked_sub(1)) { 0. } else { 8. }))
             .rounded_b(px(if joins(ix.checked_add(1)) { 0. } else { 8. }))
             .when(selected, |cell| cell.bg(theme.selected))
+            .when(cut.is_some_and(|cut| cut.contains(path)), |cell| {
+                cell.opacity(0.45)
+            })
+            .when(self.is_drop_target(path, cx), |cell| {
+                // Above the content, so nothing moves.
+                let frame = div().absolute().inset_0().rounded(px(8.));
+                cell.relative()
+                    .bg(theme.hover)
+                    .child(frame.border_1().border_color(theme.accent))
+            })
             .when(!selected && !dragging, |cell| {
                 cell.hover(|cell| cell.bg(theme.raised))
             })
     }
 
-    fn name(&self, ix: usize, theme: Theme, arrow: Option<Stateful<Div>>) -> Div {
+    fn name(
+        &self,
+        ix: usize,
+        theme: Theme,
+        arrow: Option<Stateful<Div>>,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let entry = &self.entries[self.shown[ix]];
         let icon = self.icons.for_entry(Path::new(&entry.name), entry.is_dir);
+        let field = self.rename_field(&entry.path, theme);
+        let is_open = field.is_some();
+        let grip = div()
+            .h_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .when(is_open, |grip| grip.flex_1())
+            .child(self.icons.draw_entry(&icon, 20., theme.of_icon(icon.icon)))
+            // The text in the field starts where the name did.
+            .children(field.map(|field| field.ml(px(4.))))
+            .when(!is_open, |grip| {
+                grip.child(
+                    div()
+                        .ml(px(12.))
+                        .min_w_0()
+                        .truncate()
+                        .when(entry.is_hidden, |name| name.text_color(theme.muted))
+                        .child(entry.name.to_string_lossy().into_owned()),
+                )
+            });
         div()
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
             .children(arrow)
-            .child(self.icons.draw_entry(&icon, 20., theme.of_icon(icon.icon)))
-            .child(
-                div()
-                    .ml(px(12.))
-                    .min_w_0()
-                    .truncate()
-                    .when(entry.is_hidden, |name| name.text_color(theme.muted))
-                    .child(entry.name.to_string_lossy().into_owned()),
-            )
+            .child(self.grip(ix, grip, cx))
     }
 
     pub(super) fn size_of(&self, entry: &Entry) -> Option<u64> {
@@ -758,7 +798,7 @@ impl Explorer {
         let entry = &self.entries[self.shown[ix]];
         let selected = self.selected.contains(&ix);
         let columns = &self.settings.columns;
-        self.highlight(ix, theme)
+        self.highlight(ix, theme, cx)
             .w_full()
             .h(px(cells.height))
             .px(px(12.))
@@ -766,7 +806,7 @@ impl Explorer {
             .children(columns.shown.iter().enumerate().map(|(place, &column)| {
                 if column == Column::Name {
                     return self
-                        .name(ix, theme, Some(self.folder_arrow(ix, theme, cx)))
+                        .name(ix, theme, Some(self.folder_arrow(ix, theme, cx)), cx)
                         .h_full()
                         // The arrow sticks out to the left, so the icons stay close to the edge.
                         .ml(px(if place == 0 { -8. } else { 4. }))
@@ -1072,14 +1112,17 @@ impl Explorer {
     ) -> impl IntoElement + use<> {
         let image = self.image(ix, Side::Small, 52., theme, cx);
         let entry = &self.entries[self.shown[ix]];
-        self.highlight(ix, theme)
-            .w(px(cells.width))
-            .h(px(cells.height))
-            .p(px(10.))
+        let field = self.rename_field(&entry.path, theme);
+        let is_open = field.is_some();
+        let content = div()
+            .size_full()
+            .flex()
             .flex_col()
             .gap(px(8.))
             .child(image.w_full().h(px(104.)).flex_none())
-            .child(
+            .children(field.map(|field| field.w_full().flex_none()));
+        let content = content.when(!is_open, |content| {
+            content.child(
                 div()
                     .w_full()
                     .text_center()
@@ -1089,6 +1132,12 @@ impl Explorer {
                     .when(entry.is_hidden, |name| name.text_color(theme.muted))
                     .child(entry.name.to_string_lossy().into_owned()),
             )
+        });
+        self.highlight(ix, theme, cx)
+            .w(px(cells.width))
+            .h(px(cells.height))
+            .p(px(10.))
+            .child(self.grip(ix, content, cx))
     }
 
     fn strip_length(&self) -> usize {
@@ -1115,14 +1164,15 @@ impl Explorer {
             .flex_col()
             .items_center()
             .gap(px(4.))
-            .child(
-                div()
+            .child(match self.rename_field(&entry.path, theme) {
+                Some(field) => field.w(px(360.)).max_w_full(),
+                None => div()
                     .max_w_full()
                     .truncate()
                     .text_size(px(15.))
                     .font_weight(FontWeight::BOLD)
                     .child(entry.name.to_string_lossy().into_owned()),
-            )
+            })
             .child(
                 mono(facts.join("   "))
                     .text_size(px(12.))
@@ -1147,14 +1197,17 @@ impl Explorer {
         for ix in self.strip..(self.strip + visible).min(count) {
             let image = self.image(ix, Side::Small, 32., theme, cx);
             strip = strip.child(
-                self.highlight(ix, theme)
+                self.highlight(ix, theme, cx)
                     .size(px(STRIP_CELL - 12.))
                     .mx(px(6.))
                     .p(px(8.))
-                    .child(image.size_full())
+                    .child(self.grip(ix, image.size_full(), cx))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            if this.is_grabbed() {
+                                return window.focus(&this.focus, cx);
+                            }
                             this.press_cell(Some(ix), event, window, cx);
                         }),
                     )

@@ -97,6 +97,11 @@
   "house",
   "home"
  ],
+  "cut": ["scissors", "cut", "content-cut", "scissor", "scissor-01"],
+  "paste": ["clipboard", "paste", "clipboard-paste", "content-paste", "clipboard-text", "copy-paste"],
+  "rename": ["pencil-simple", "pencil", "edit", "pen", "pencil-edit-01", "edit-02", "edit-2", "write"],
+  "trash": ["trash", "delete", "delete-bin", "delete-02", "bin", "delete-2", "trash-2"],
+  "add": ["plus", "add", "add-01", "plus-sign"],
   "info": ["info", "info-circle", "information-circle", "information", "info-box"],
  "lock": [
   "lock",

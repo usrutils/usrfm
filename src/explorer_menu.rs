@@ -84,9 +84,27 @@ impl Explorer {
         cx.notify();
     }
 
-    fn entries(&self, paths: Vec<PathBuf>, dir: PathBuf, cx: &mut Context<Self>) -> Vec<Item> {
+    /// `in_list`: the paths are in the file list and not a place elsewhere, which must stay.
+    fn entries(
+        &self,
+        paths: Vec<PathBuf>,
+        dir: PathBuf,
+        in_list: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<Item> {
+        let mut off = Vec::new();
+        if paths.len() > 1 || !self.can_paste(cx) {
+            off.push(BuiltIn::Paste);
+        }
+        if paths.len() != 1 || !in_list {
+            off.push(BuiltIn::Rename);
+        }
+        if !in_list {
+            off.extend([BuiltIn::Cut, BuiltIn::Trash]);
+        }
         let key = |action: BuiltIn, id: &str| Some((action, self.key(id)?.into()));
         let state = custom_menu::State {
+            off,
             hidden_shown: self.settings.show_hidden,
             can_open_as_root: crate::root::is_possible(),
             pane_shown: self.has_preview_pane(),
@@ -102,6 +120,12 @@ impl Explorer {
                 key(BuiltIn::TogglePreviewPane, "preview-pane"),
                 key(BuiltIn::Send, "wormhole-send"),
                 key(BuiltIn::Receive, "wormhole-receive"),
+                key(BuiltIn::Cut, "cut"),
+                key(BuiltIn::Copy, "copy"),
+                key(BuiltIn::Paste, "paste"),
+                key(BuiltIn::Rename, "rename"),
+                key(BuiltIn::Trash, "trash"),
+                key(BuiltIn::NewFolder, "new-folder"),
             ]
             .into_iter()
             .flatten()
@@ -188,6 +212,7 @@ impl Explorer {
                 self.toggle_preview_pane(&TogglePreviewPane, window, cx);
             }
             BuiltIn::Separator => {}
+            action => self.run_file_action(action, paths, dir, window, cx),
         }
     }
 
@@ -333,7 +358,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let Some(dir) = self.dir() else { return };
-        let mut items = self.entries(self.selected_paths(), dir, cx);
+        let mut items = self.entries(self.selected_paths(), dir, true, cx);
         if self.selected.is_empty() {
             let this = cx.entity();
             let views = [View::Details, View::List, View::Grid, View::Gallery];
@@ -496,7 +521,7 @@ impl Explorer {
             let dir = this
                 .dir()
                 .unwrap_or_else(|| path.parent().unwrap_or(&path).to_path_buf());
-            let mut items = this.entries(vec![path.clone()], dir, cx);
+            let mut items = this.entries(vec![path.clone()], dir, false, cx);
             items.extend(this.sidebar_items(&path, cx));
             this.show_menu(items, event.position, window, cx);
         })

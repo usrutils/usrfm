@@ -40,6 +40,7 @@ impl Files {
             hidden_shown: true,
             pane_shown: false,
             keys: vec![(BuiltIn::Open, "Enter".into())],
+            off: vec![BuiltIn::Paste],
         };
         let items = items(
             nodes,
@@ -104,19 +105,35 @@ fn standard_menu_fits_the_selection() {
             "Open in terminal",
             "Open as root",
             "--",
+            "Cut",
+            "Copy",
+            "--",
             "Copy absolute path",
             "Copy relative path",
             "Copy name",
             "Send with Wormhole",
+            "--",
+            "Rename",
+            "Move to trash",
         ]
     );
     assert_eq!(files.shown(&nodes, &["sub"])[2], "Open in new window");
     assert_eq!(
         files.shown(&nodes, &[]),
         [
+            "New/Folder",
+            "New/--",
+            "New/Text file",
+            "New/Markdown file",
+            "New/Document",
+            "New/Spreadsheet",
+            "New/Presentation",
+            "--",
             "Open in new window",
             "Open in terminal",
             "Open as root",
+            "--",
+            "Paste (off)",
             "--",
             "Copy absolute path",
             "Receive with Wormhole",
@@ -140,13 +157,60 @@ fn defaults_are_written_once() {
 
     // Deleted files stay deleted, also the last one.
     fs::remove_file(dir.join("10-open.toml")).unwrap();
-    assert_eq!(load_or_standard(&dir), standard()[1..]);
+    let mut rest = standard();
+    rest.retain(|node| !matches!(node, Node::Entry(entry) if entry.name == "Open"));
+    assert_eq!(rest.len() + 1, standard().len());
+    assert_eq!(load_or_standard(&dir), rest);
     for file in fs::read_dir(&dir).unwrap() {
-        fs::remove_file(file.unwrap().path()).unwrap();
+        let path = file.unwrap().path();
+        if path.is_dir() {
+            fs::remove_dir_all(path).unwrap();
+        } else if path.file_name().unwrap() != VERSION_FILE {
+            fs::remove_file(path).unwrap();
+        }
     }
     assert_eq!(load_or_standard(&dir), []);
-    fs::remove_dir(&dir).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
     assert_eq!(load_or_standard(&dir), standard());
+}
+
+#[test]
+fn older_folders_get_the_new_entries_once() {
+    let files = Files::new();
+    let dir = files.menu();
+    files.add("10-open.toml", "action = \"open\"\nname = \"Mine\"");
+    files.add("32-cut.toml", "action = \"cut\"\nname = \"Mine too\"");
+    let shown = |nodes: &[Node]| files.shown(nodes, &["a.png"]);
+    let nodes = load_or_standard(&dir);
+    assert_eq!(
+        shown(&nodes),
+        [
+            "Mine [Enter]",
+            "Preview",
+            "Open as root",
+            "Mine too",
+            "Copy",
+            "--",
+            "Rename",
+            "Move to trash"
+        ]
+    );
+    assert!(dir.join("05-New/10-folder.toml").is_file());
+    fs::remove_file(dir.join("34-copy.toml")).unwrap();
+    fs::remove_dir_all(dir.join("05-New")).unwrap();
+    assert_eq!(
+        shown(&load_or_standard(&dir)),
+        [
+            "Mine [Enter]",
+            "Preview",
+            "Open as root",
+            "Mine too",
+            "--",
+            "Rename",
+            "Move to trash"
+        ]
+    );
+    assert!(!dir.join("05-New").exists());
 }
 
 #[test]

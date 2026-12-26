@@ -964,7 +964,7 @@ fn spinner(theme: Theme) -> impl IntoElement {
 }
 
 /// Remaining time, or None when it is too long to mean anything.
-fn time_left(bytes: u64, per_second: f64) -> Option<String> {
+pub(crate) fn time_left(bytes: u64, per_second: f64) -> Option<String> {
     let seconds = (bytes as f64 / per_second).ceil();
     if !seconds.is_finite() || seconds >= 100. * 3600. {
         return None;
@@ -980,17 +980,17 @@ fn time_left(bytes: u64, per_second: f64) -> Option<String> {
 
 /// How much arrived when, over the last seconds.
 #[derive(Default)]
-struct Speed(VecDeque<(Instant, u64)>);
+pub(crate) struct Speed(VecDeque<(Instant, u64)>);
 
 impl Speed {
-    fn add(&mut self, at: Instant, done: u64) {
+    pub(crate) fn add(&mut self, at: Instant, done: u64) {
         self.0.push_back((at, done));
         while self.0.len() > 2 && at.duration_since(self.0[0].0) > SPEED_TIME {
             self.0.pop_front();
         }
     }
 
-    fn per_second(&self) -> Option<f64> {
+    pub(crate) fn per_second(&self) -> Option<f64> {
         let (start, first) = self.0.front()?;
         let (end, last) = self.0.back()?;
         let time = end.duration_since(*start).as_secs_f64();

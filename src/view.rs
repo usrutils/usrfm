@@ -243,8 +243,19 @@ impl Explorer {
             if ix > skipped && !(ix == 1 && starts_at_root) {
                 bar = bar.child(div().text_color(theme.muted).child("/"));
             }
-            let crumb = div()
+            let taker = match &page {
+                Page::Folder(path) => {
+                    let is_target = ix != last && self.is_drop_target(path, cx);
+                    self.takes_files(div(), Spot::Folder(path.clone()), cx)
+                        .when(is_target, |crumb| {
+                            crumb.bg(theme.selected).text_color(theme.text)
+                        })
+                }
+                _ => div(),
+            };
+            let crumb = taker
                 .id(("crumb", ix))
+                .debug_selector(|| format!("crumb {ix}"))
                 .px(px(6.))
                 .py(px(4.))
                 .max_w(px(240.))
@@ -508,7 +519,15 @@ impl Explorer {
     ) -> Stateful<Div> {
         let open = self.page == page;
         let color = if open { theme.accent } else { theme.muted };
-        div()
+        let taker = match &page {
+            Page::Folder(path) => {
+                let is_target = self.is_drop_target(path, cx);
+                self.takes_files(div(), Spot::Folder(path.clone()), cx)
+                    .when(is_target, |item| item.border_1().border_color(theme.accent))
+            }
+            _ => div(),
+        };
+        taker
             .id(SharedString::from(format!("side {name} {page:?}")))
             .debug_selector(|| format!("side {name}"))
             .relative()

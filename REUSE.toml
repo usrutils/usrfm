@@ -29,6 +29,13 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Arne K."
 SPDX-License-Identifier = "EUPL-1.2"
 
+# Empty documents for "New" in the right-click menu.
+[[annotations]]
+path = ["assets/templates/**"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Arne K."
+SPDX-License-Identifier = "EUPL-1.2"
+
 # Icon packs: selected icons, repacked by tools/bundle-icons.py.
 
 [[annotations]]
