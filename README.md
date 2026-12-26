@@ -86,11 +86,12 @@ Also in there:
 | [First steps](http://fm.usrutils.org/guide/first-steps/) | The window and the most important keys |
 | [Settings file](http://fm.usrutils.org/reference/settings/) | Every setting in `settings.toml` |
 | [Right-click menu](http://fm.usrutils.org/customize/context-menu/) and [sidebar](http://fm.usrutils.org/customize/sidebar/) | Your own entries |
-| [Icon packs](docs/icon-packs.md) and [plugins](docs/plugins.md) | How to make one |
+| [Write a plugin](http://fm.usrutils.org/plugins/) | Add actions, columns and previews in any language |
+| [Make an icon pack](http://fm.usrutils.org/icon-packs/) | From SVG files, Iconify or a Linux icon theme |
 | [Command line](http://fm.usrutils.org/reference/command-line/) | `usrfm --help` in more words |
 | [Files and privacy](http://fm.usrutils.org/reference/files/) | What usrfm writes, and where |
 | [Memory and start time](http://fm.usrutils.org/reference/memory/) | What the quick start costs, and how to turn it off |
-| [Versions](docs/versions.md) | Why it is called `1-rw` |
+| [Versions](http://fm.usrutils.org/versions/) | Why it is called `1-rw` |
 
 ## Planned
 
