@@ -1,0 +1,24 @@
+usrfm brand assets
+
+Copyright (c) 2026 Arne K. All rights reserved.
+
+The usrfm name, logo, icon, wordmark and the other files in the assets/
+directory of this repository ("Brand Assets") are not licensed under the
+EUPL-1.2 or any other open source license. The EUPL-1.2 that covers the usrfm
+source code does not grant any rights to the Brand Assets.
+
+No permission is granted to copy, modify, distribute, sublicense or otherwise
+use the Brand Assets, except:
+
+  1. They may be kept and displayed unmodified as part of copies of this
+     repository and of the documentation site built from it, as long as the
+     copy is clearly the original usrfm project.
+
+  2. They may be shown unmodified to refer to the original usrfm project,
+     for example in articles, reviews or link lists.
+
+Forks and derivative works must remove the Brand Assets and use their own
+name and logo. They must not suggest that they are the original usrfm
+project or endorsed by its author.
+
+For any other use, ask the copyright holder for written permission.
