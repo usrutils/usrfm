@@ -14,6 +14,7 @@ use crate::launch;
 use crate::menu::{Item, Menu};
 use crate::settings::{Column, Columns};
 use crate::window::open_window;
+use crate::wormhole_panel::PanelEvent;
 
 /// Runs a method of the window from a menu entry.
 fn with<R>(
@@ -80,6 +81,8 @@ impl Explorer {
                 key(BuiltIn::SelectAll, "select-all"),
                 key(BuiltIn::ToggleHidden, "hidden"),
                 key(BuiltIn::Refresh, "refresh"),
+                key(BuiltIn::Send, "wormhole-send"),
+                key(BuiltIn::Receive, "wormhole-receive"),
             ]
             .into_iter()
             .flatten()
@@ -155,6 +158,8 @@ impl Explorer {
             BuiltIn::SelectAll => self.select_all(&SelectAll, window, cx),
             BuiltIn::ToggleHidden => self.toggle_hidden(&ToggleHidden, window, cx),
             BuiltIn::Refresh => self.refresh(&Refresh, window, cx),
+            BuiltIn::Send => self.send_files(paths.to_vec(), window, cx),
+            BuiltIn::Receive => self.receive_files(dir.to_path_buf(), window, cx),
             BuiltIn::Separator => {}
         }
     }
@@ -178,6 +183,65 @@ impl Explorer {
         if let Some(dir) = self.dir() {
             self.open_terminal_in(&dir, cx);
         }
+    }
+
+    pub(super) fn send_files(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // One transfer at a time in each window.
+        if paths.is_empty() || self.wormhole.is_some() {
+            return;
+        }
+        let (servers, icons) = (self.settings.wormhole.clone(), self.icons.clone());
+        let panel = cx.new(|cx| WormholePanel::send(paths, servers, icons, window, cx));
+        self.show_wormhole(panel, window, cx);
+    }
+
+    pub(super) fn receive_files(
+        &mut self,
+        dir: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.wormhole.is_some() {
+            return;
+        }
+        let (servers, icons) = (self.settings.wormhole.clone(), self.icons.clone());
+        let panel = cx.new(|cx| WormholePanel::receive(dir, servers, icons, window, cx));
+        self.show_wormhole(panel, window, cx);
+    }
+
+    fn show_wormhole(
+        &mut self,
+        panel: Entity<WormholePanel>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let events = cx.subscribe_in(&panel, window, |this, _, event, window, cx| match event {
+            PanelEvent::Close => {
+                this.wormhole = None;
+                window.focus(&this.focus, cx);
+                cx.notify();
+            }
+            PanelEvent::Settings(servers) => {
+                this.change_now(|settings| settings.wormhole = servers.clone(), cx);
+            }
+            PanelEvent::Show(path) => {
+                if let Some(parent) = path.parent() {
+                    let page = Page::Folder(parent.to_path_buf());
+                    this.select_path = Some(path.clone());
+                    if this.page == page {
+                        this.read_folder(cx);
+                    }
+                    this.go(page, cx);
+                }
+            }
+        });
+        self.wormhole = Some((panel, events));
+        cx.notify();
     }
 
     pub(super) fn dir(&self) -> Option<PathBuf> {

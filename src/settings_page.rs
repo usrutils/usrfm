@@ -513,6 +513,20 @@ impl Explorer {
             theme,
             cx,
         );
+        let wormhole = &self.settings.wormhole;
+        let asked = wormhole.asked;
+        let servers = match (&wormhole.mailbox, &wormhole.relay) {
+            _ if !asked => "usrfm asks before the next transfer".to_string(),
+            (None, None) => "Transfers use the public servers".to_string(),
+            (mailbox, relay) => {
+                let own: Vec<&str> = [mailbox, relay]
+                    .into_iter()
+                    .flatten()
+                    .map(|s| &**s)
+                    .collect();
+                format!("Transfers use {}", own.join(" and "))
+            }
+        };
         let rows = vec![
             wide_setting("View", "How folders are shown", views, narrow, theme).into_any_element(),
             setting("Show hidden files", hidden_keys, theme)
@@ -541,6 +555,15 @@ impl Explorer {
                     .child(self.toggle("recent", |s| &mut s.recent, theme, cx)),
             )
             .into_any_element(),
+            setting("Wormhole servers", servers, theme)
+                .child(
+                    action_button("Ask again", false, asked, theme).when(asked, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| {
+                            this.change(|settings| settings.wormhole.asked = false, cx);
+                        }))
+                    }),
+                )
+                .into_any_element(),
         ];
         vec![settings_panel(rows, theme).into_any_element()]
     }

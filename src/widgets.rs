@@ -17,7 +17,12 @@ pub fn meter(part: f32, blocks: usize, height: f32, theme: Theme) -> Div {
     } else {
         theme.accent
     };
-    // Anything above zero shows at least one block, and only a full disk shows all.
+    blocks_meter(part, blocks, height, color, theme)
+}
+
+/// Like `meter`, with a fixed color. For progress, where almost full is good.
+pub fn blocks_meter(part: f32, blocks: usize, height: f32, color: Rgba, theme: Theme) -> Div {
+    // Anything above zero shows at least one block, and only a full meter shows all.
     let filled = match (part * blocks as f32).round() as usize {
         0 if part > 0. => 1,
         n if n >= blocks && part < 1. => blocks - 1,

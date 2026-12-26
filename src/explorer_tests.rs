@@ -627,3 +627,23 @@ fn typed_paths() {
     assert_eq!(path(" \"/etc/my file\" "), Path::new("/etc/my file"));
     assert_eq!(path("~other"), Path::new("/a/b/~other"));
 }
+
+#[gpui::test]
+fn wormhole_dialog_keeps_the_keys(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page("sub"), cx);
+    // The servers are not chosen yet, so nothing is sent.
+    click(cx, "row 0");
+    cx.dispatch_action(SendWormhole);
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |this, _| this.wormhole.is_some()));
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    assert_eq!(page(&view, cx), files.page("sub"));
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |this, _| this.wormhole.is_none()));
+    cx.simulate_keystrokes("backspace");
+    cx.run_until_parked();
+    assert_eq!(page(&view, cx), files.page(""));
+}

@@ -23,53 +23,64 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 
 ## What works
 
-- **My PC:** mounted disks with used and free space, your user folders and recently opened folders
-- **Browsing:** sidebar, clickable path, back and forward, hidden files, and files opened in their default program
-- **Icons:** 16 icon packs to choose from, with style, size, line thickness and fill strength where the pack supports it. You can also use a folder with your own SVG files
-- **Settings:** on a page in the app or in a TOML file. Both change the same file
+- **My PC:** a card for each disk with its percentage, your own folders and recently opened ones
+- **Views:** details, list, grid and gallery, with thumbnails for images and SVG files. Columns can be resized, sorted and hidden, and usrfm can add up folder sizes
+- **Selecting:** drag a box, or use <kbd>Ctrl</kbd> and <kbd>Shift</kbd> with the mouse or the arrow keys
+- **Address bar:** click it to type or paste a path, or copy the path with its button
+- **Sidebar:** sections collapse, and sections and entries can be dragged into another order or hidden
+- **Right-click menu:** open in a terminal, copy absolute or relative paths, and your own entries
+- **Magic Wormhole:** send files to another device with a code or QR code, and receive them
+- **Icons:** 16 icon packs, or your own as SVG files, `pack.toml`, Iconify JSON or a Linux icon theme. [docs/icon-packs.md](docs/icon-packs.md) describes the formats
+- **Settings:** on a page that shows every change at once, or in a TOML file
+
+## Keys
+
+These are the most important ones. The keymap page lists all of them, records new ones and has presets for usrfm, Windows, macOS and Vim. On a Mac, usrfm uses <kbd>Cmd</kbd> in place of <kbd>Ctrl</kbd>.
 
 | Key | Action |
 |---|---|
-| <kbd>↑</kbd> <kbd>↓</kbd> <kbd>Home</kbd> <kbd>End</kbd> | Select |
 | <kbd>Enter</kbd> | Open |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>Backspace</kbd> | Parent folder |
 | <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Back, forward |
+| <kbd>Ctrl</kbd>+<kbd>L</kbd> | Edit the address |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>4</kbd> | Details, list, grid, gallery |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Show or hide hidden files |
-| <kbd>F5</kbd> | Refresh |
-| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings (<kbd>Cmd</kbd>+<kbd>,</kbd> on macOS) |
+| <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
 
-## Settings
+## Right-click menu
+
+Every entry is a file in the `context-menu` folder next to `settings.toml`, including the standard ones. A folder in there becomes a submenu, and a number at the start of a name sets the order. This one resizes images with ImageMagick:
 
 ```toml
-show_hidden = false
-recent = true          # remember recently opened folders
-
-[icons]
-pack = "ph"            # file name in assets/icons, or "custom"
-style = "Bold"
-size = 20
-# thickness = 1.5      # packs drawn with lines
-# fill = 0.3           # packs with a second tone
-# custom = "/home/me/icons"
+# context-menu/Images/10-resize.toml
+name = "Resize to 50 %"
+command = ["magick", "mogrify", "-resize", "50%", "{paths}"]
+show_for = "files"
+extensions = ["png", "jpg"]
 ```
 
-usrfm reads the file again when you switch back to its window. An own icon pack is a folder with SVG files named like `folder.svg` or `home.svg`; [names.json](assets/icons/names.json) lists every name usrfm looks for. Missing icons come from Phosphor.
+`{path}` is the first selected item, `{paths}` all of them, and `{dir}` the open folder.
+
+## Where usrfm keeps its files
 
 | | Linux | macOS | Windows |
 |---|---|---|---|
-| `settings.toml` | `~/.config/usrutils/usrfm` | `~/Library/Application Support/usrutils/usrfm` | `%APPDATA%\usrutils\usrfm` |
+| Settings and menu | `~/.config/usrutils/usrfm` | `~/Library/Application Support/usrutils/usrfm` | `%APPDATA%\usrutils\usrfm` |
 | `state.db` (recent folders) | `~/.local/state/usrutils/usrfm` | `~/Library/Application Support/usrutils/usrfm` | `%LOCALAPPDATA%\usrutils\usrfm` |
+| Cache | `~/.cache/usrutils/usrfm` | `~/Library/Caches/usrutils/usrfm` | `%LOCALAPPDATA%\usrutils\usrfm\cache` |
+
+usrfm reads the settings again when you switch back to its window. The cache holds thumbnails as files named by UUIDv7, with `cache.db` as the index.
 
 ## Planned
 
 The first usable version should have:
 
 - **Window:** tabs and a split view
-- **Sidebar:** folders you pin and sort into your own categories. Entries can be reordered and hidden
+- **Sidebar:** folders you pin and sort into your own categories
 - **Folder overrides:** a view or icon for one folder, stored in `overrides.db` next to the settings
 - **File operations:** copy, move, rename and trash, with undo for move, rename and trash
 - **Transfers:** a queue you can pause, which asks before it overwrites anything
-- **Previews:** images, text and code in a side panel. Thumbnails go to the cache folder of your system, as files named by UUIDv7 with a `cache.db` index
+- **Previews:** text and code with colors
 - **Archives:** open zip and tar files like folders, pack and unpack them
 - **Search:** through the system's own index where there is one, otherwise by walking the folders
 - **Mouse and keyboard:** every action works with either, and a command palette lists them all
@@ -85,6 +96,8 @@ cargo run            # opens My PC
 cargo run -- /etc    # opens another folder
 ```
 
+On Linux, `tools/install-linux.sh` builds usrfm and adds it to your app menu. It does not change your default file manager.
+
 The first build takes a while because it compiles GPUI. So far usrfm has only been built on Linux.
 
 ## Built with
@@ -97,7 +110,7 @@ usrfm is licensed under the [European Union Public Licence v1.2](LICENSE) (EUPL-
 
 The usrfm name and the logo files in [`assets/logo/`](assets/logo) are **not** covered by the EUPL: all rights reserved, see [LICENSES/LicenseRef-usrfm-Brand.txt](LICENSES/LicenseRef-usrfm-Brand.txt). Forks must use their own name and logo.
 
-The icons in [`assets/icons/`](assets/icons) belong to their authors and keep their own licenses (MIT, ISC or Apache-2.0), listed in [REUSE.toml](REUSE.toml).
+The icons in [`assets/icons/`](assets/icons) belong to their authors and keep their own licenses (MIT, ISC or Apache-2.0), listed in [REUSE.toml](REUSE.toml). So do the fonts Hack and DejaVu Sans in [`assets/fonts/`](assets/fonts).
 
 Contributions need a sign-off (`git commit -s`) under the [Developer Certificate of Origin](DCO.md).
 

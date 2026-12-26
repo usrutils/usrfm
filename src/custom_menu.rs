@@ -90,6 +90,24 @@ show_for = "selection"
 "#,
     ),
     (
+        "55-send-with-wormhole.toml",
+        r#"# Sends the selection to another device. usrfm shows a code and a QR code for it.
+name = "Send with Wormhole"
+action = "send-with-wormhole"
+icon = "up"
+show_for = "selection"
+"#,
+    ),
+    (
+        "57-receive-with-wormhole.toml",
+        r#"# Receives files from another device with its code.
+name = "Receive with Wormhole"
+action = "receive-with-wormhole"
+icon = "downloads"
+show_for = "empty"
+"#,
+    ),
+    (
         "60-separator.toml",
         "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
     ),
@@ -145,6 +163,8 @@ built_ins! {
     SelectAll => "select-all",
     ToggleHidden => "toggle-hidden",
     Refresh => "refresh",
+    Send => "send-with-wormhole",
+    Receive => "receive-with-wormhole",
     Separator => "separator",
 }
 

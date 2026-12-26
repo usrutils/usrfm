@@ -25,6 +25,8 @@ mod theme;
 mod thumbs;
 mod widgets;
 mod window;
+mod wormhole;
+mod wormhole_panel;
 
 use std::path::PathBuf;
 

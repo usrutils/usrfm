@@ -103,6 +103,7 @@ fn standard_menu_fits_the_selection() {
             "Copy absolute path",
             "Copy relative path",
             "Copy name",
+            "Send with Wormhole",
         ]
     );
     assert_eq!(files.shown(&nodes, &["sub"])[1], "Open in new window");
@@ -113,6 +114,7 @@ fn standard_menu_fits_the_selection() {
             "Open in terminal",
             "--",
             "Copy absolute path",
+            "Receive with Wormhole",
             "--",
             "Select all",
             "Show hidden files *",

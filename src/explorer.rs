@@ -33,6 +33,7 @@ use crate::settings_page::{self, Slider};
 use crate::state::State;
 use crate::theme::{self, SANS, Theme};
 use crate::thumbs::Thumbs;
+use crate::wormhole_panel::WormholePanel;
 
 /// Binds the keys of the settings. Text fields and menus keep their own keys.
 fn bind_keys(keymap: &settings::Keymap, cx: &mut gpui::App) -> Vec<String> {
@@ -89,6 +90,7 @@ pub struct Explorer {
     address: Option<(Entity<Input>, Subscription)>,
     menu: Option<(Entity<Menu>, Subscription)>,
     menu_nodes: Vec<Node>,
+    wormhole: Option<(Entity<WormholePanel>, Subscription)>,
     /// The path was just copied.
     copied: bool,
     pub recent: Vec<PathBuf>,
@@ -160,6 +162,7 @@ impl Explorer {
             address: None,
             menu: None,
             menu_nodes: Vec::new(),
+            wormhole: None,
             copied: false,
             recent: Vec::new(),
             state: None,
@@ -780,6 +783,13 @@ impl Render for Explorer {
                 .on_action(cx.listener(Self::copy_path))
                 .on_action(cx.listener(Self::copy_relative_path))
                 .on_action(cx.listener(Self::show_menu_by_key))
+                .on_action(cx.listener(|this, _: &SendWormhole, window, cx| {
+                    this.send_files(this.selected_paths(), window, cx);
+                }))
+                .on_action(cx.listener(|this, _: &ReceiveWormhole, window, cx| {
+                    let dir = this.dir().or_else(std::env::home_dir);
+                    this.receive_files(dir.unwrap_or_default(), window, cx);
+                }))
                 .on_action(cx.listener(|this, _: &NewWindow, _, cx| {
                     crate::window::open_window(this.dir().map(Page::Folder), cx);
                 }))
@@ -929,6 +939,12 @@ impl Render for Explorer {
                         ),
                 )
                 .children(self.menu.as_ref().map(|(menu, _)| menu.clone()));
+        // Beside the page, so its keys do not reach the files below it.
+        let content = div()
+            .relative()
+            .size_full()
+            .child(content)
+            .children(self.wormhole.as_ref().map(|(panel, _)| panel.clone()));
         frame(content, theme, window)
     }
 }

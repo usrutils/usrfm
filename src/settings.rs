@@ -34,6 +34,7 @@ pub struct Settings {
     pub start: Start,
     pub open: Opening,
     pub keymap: Keymap,
+    pub wormhole: Wormhole,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +187,20 @@ pub enum Preset {
     Vim,
 }
 
+/// Magic Wormhole, for sending files to other devices.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Wormhole {
+    /// The user has chosen the servers.
+    pub asked: bool,
+    /// None: the public server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mailbox: Option<String>,
+    /// None: the public server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub relay: Option<String>,
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -200,6 +215,7 @@ impl Default for Settings {
             start: Start::default(),
             open: Opening::default(),
             keymap: Keymap::default(),
+            wormhole: Wormhole::default(),
         }
     }
 }
@@ -314,12 +330,14 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
 }
 
 /// Keys that are missing in the new settings when they are not set.
-const OPTIONAL: [(&str, &str); 5] = [
+const OPTIONAL: [(&str, &str); 7] = [
     ("appearance", "accent"),
     ("icons", "thickness"),
     ("icons", "fill"),
     ("icons", "custom"),
     ("start", "folder"),
+    ("wormhole", "mailbox"),
+    ("wormhole", "relay"),
 ];
 /// Tables whose keys are chosen by the user, so a missing key was removed.
 const MAPS: [(&str, &str); 3] = [
