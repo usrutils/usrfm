@@ -322,8 +322,10 @@ impl Explorer {
     }
 
     pub(super) fn sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let mut sidebar = div()
+        let mut sidebar = self
+            .takes_files(div(), Spot::Sidebar, cx)
             .id("sidebar")
+            .debug_selector(|| "sidebar".into())
             .w(px(SIDEBAR))
             .h_full()
             .flex_none()

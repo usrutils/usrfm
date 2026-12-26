@@ -57,6 +57,8 @@ pub(super) struct Drag {
     pub(super) is_external: bool,
     pub(super) copy: bool,
     pub(super) target: Option<PathBuf>,
+    /// Goes to the sidebar, and the files stay where they are.
+    pub(super) pins: bool,
     pub(super) problem: Option<&'static str>,
 }
 
@@ -66,6 +68,8 @@ pub(super) enum Spot {
     /// The open folder, or a folder in its list.
     Page,
     Folder(PathBuf),
+    /// Beside the folders in it: keeps the dragged folders there.
+    Sidebar,
 }
 
 /// The dragged value. The files are looked up when the drag starts.
@@ -666,6 +670,7 @@ impl Explorer {
             is_external,
             copy,
             target: None,
+            pins: false,
             problem: None,
         });
     }
@@ -678,9 +683,21 @@ impl Explorer {
             (Some(Spot::Page), Some(at)) => self.folder_at(at),
             _ => None,
         };
+        let is_folder = |path: &PathBuf| {
+            let mut entries = self.entries.iter();
+            entries.any(|entry| entry.is_dir && entry.path == *path)
+        };
+        // What other programs drag is looked at after the drop.
+        let pins = matches!(self.work.over, Some(Spot::Sidebar))
+            && self
+                .work
+                .drag
+                .as_ref()
+                .is_some_and(|drag| drag.is_external || drag.paths.iter().any(is_folder));
         let Some(drag) = &mut self.work.drag else {
             return;
         };
+        drag.pins = pins;
         drag.target = None;
         drag.problem = None;
         if let Some(target) = target {
@@ -716,6 +733,9 @@ impl Explorer {
             return;
         };
         cx.notify();
+        if drag.pins {
+            return self.add_folders(drag.paths.to_vec(), cx);
+        }
         let Some(target) = drag.target else { return };
         let kind = if drag.copy { Kind::Copy } else { Kind::Move };
         let id = window.window_handle().window_id();
@@ -739,6 +759,7 @@ impl Explorer {
                 let verb = if drag.copy { "Copy" } else { "Move" };
                 format!("{verb} {what} to {}", name_of(target))
             }
+            None if drag.pins => format!("Add {what} to the sidebar"),
             None => what,
         };
         let hint = match (drag.problem, &drag.target) {
@@ -753,6 +774,7 @@ impl Explorer {
         let border = match (&drag.target, drag.problem) {
             (_, Some(_)) => theme.danger,
             (Some(_), _) => theme.accent,
+            _ if drag.pins => theme.accent,
             _ => theme.border,
         };
         let label = div()

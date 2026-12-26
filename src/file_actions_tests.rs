@@ -545,6 +545,35 @@ fn dropping_where_it_makes_no_sense_does_nothing(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_folder_dropped_on_the_sidebar_stays_there(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, cx);
+    click(&view, cx, "row 0");
+    let sidebar = cx.debug_bounds("sidebar").unwrap();
+    let below = point(sidebar.center().x, sidebar.bottom() - px(20.));
+    let row = center(cx, "grip 0");
+    drag(cx, row, below, Modifiers::default());
+    assert!(view.read_with(cx, |this, _| this.work.drag.as_ref().unwrap().pins));
+    drop_at(&view, cx, below);
+    let entries = || fs::read_dir(files.0.join("config/sidebar")).map_or(0, Iterator::count);
+    for _ in 0..200 {
+        cx.run_until_parked();
+        if entries() == 1 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(entries(), 1);
+    assert!(names(&view, cx).contains(&"sub".into()));
+    // A file has no place there.
+    click(&view, cx, "row 1");
+    let file = center(cx, "grip 1");
+    drag(cx, file, below, Modifiers::default());
+    assert!(!view.read_with(cx, |this, _| this.work.drag.as_ref().unwrap().pins));
+    drop_at(&view, cx, below);
+}
+
+#[gpui::test]
 fn drops_into_opened_folders_and_the_path(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, cx);
