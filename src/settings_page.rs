@@ -23,7 +23,7 @@ use gpui::{
 };
 
 use crate::explorer::{Explorer, Page};
-use crate::icon::{Icon, IconSet};
+use crate::icon::{Icon, IconSet, installed_themes};
 use crate::keymap_page::{Changed, KeymapPage};
 use crate::settings::{Settings, View as FolderView};
 use crate::theme::Theme;
@@ -85,6 +85,8 @@ pub struct View {
     /// Where the pack button is, to place its list.
     pack_button: Rc<Cell<Bounds<Pixels>>>,
     fields: [TextField; Field::ALL.len()],
+    /// Icon themes of the desktop, by name.
+    icon_themes: Vec<(String, PathBuf)>,
     keymap: Entity<KeymapPage>,
     _keymap_changes: Subscription,
 }
@@ -97,6 +99,16 @@ impl View {
         cx: &mut Context<Explorer>,
     ) -> Self {
         let keymap = cx.new(|cx| KeymapPage::new(settings.keymap.clone(), icons, window, cx));
+        let themes = cx.background_spawn(async { installed_themes() });
+        cx.spawn(async move |this, cx| {
+            let themes = themes.await;
+            this.update(cx, |this, cx| {
+                this.settings_view.icon_themes = themes;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         let changes = cx.subscribe(&keymap, |this, _, event: &Changed, cx| {
             this.change(|settings| settings.keymap = event.0.clone(), cx);
         });
@@ -107,6 +119,7 @@ impl View {
             narrow: Rc::default(),
             pack_button: Rc::default(),
             fields: Field::ALL.map(|field| TextField::new(field, settings, cx)),
+            icon_themes: Vec::new(),
             keymap,
             _keymap_changes: changes,
         }

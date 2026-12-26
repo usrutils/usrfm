@@ -231,7 +231,7 @@ impl Explorer {
 
     fn arrow(&self, id: String, down: bool, enabled: bool, theme: Theme) -> Stateful<Div> {
         let color = if enabled { theme.text } else { theme.track };
-        let turn = if down { 0.5 } else { 0. };
+        let turns = if down { 2 } else { 0 };
         div()
             .debug_selector(|| id.clone())
             .id(SharedString::from(id))
@@ -247,11 +247,7 @@ impl Explorer {
                     .cursor_pointer()
                     .hover(|button| button.bg(theme.track))
             })
-            .child(
-                self.icons
-                    .draw(Icon::Up, 14., color)
-                    .with_transformation(gpui::Transformation::rotate(gpui::percentage(turn))),
-            )
+            .child(self.icons.draw_rotated(Icon::Up, 14., color, turns))
     }
 }
 

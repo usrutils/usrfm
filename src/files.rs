@@ -534,24 +534,16 @@ impl Explorer {
             })
     }
 
-    fn icon_of(&self, entry: &Entry) -> Icon {
-        if entry.is_dir {
-            Icon::Folder
-        } else {
-            Icon::for_file(Path::new(&entry.name))
-        }
-    }
-
     fn name(&self, ix: usize, theme: Theme) -> Div {
         let entry = &self.entries[self.shown[ix]];
-        let icon = self.icon_of(entry);
+        let icon = self.icons.for_entry(Path::new(&entry.name), entry.is_dir);
         div()
             .flex_1()
             .min_w_0()
             .flex()
             .items_center()
             .gap(px(12.))
-            .child(self.icons.draw(icon, 20., theme.of_icon(icon)))
+            .child(self.icons.draw_entry(&icon, 20., theme.of_icon(icon.icon)))
             .child(
                 div()
                     .min_w_0()
@@ -804,7 +796,8 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> Div {
         let entry = &self.entries[self.shown[ix]];
-        let (icon, path) = (self.icon_of(entry), entry.path.clone());
+        let icon = self.icons.for_entry(Path::new(&entry.name), entry.is_dir);
+        let path = entry.path.clone();
         let picture = (!entry.is_dir)
             .then(|| self.picture(&path, side, cx))
             .flatten();
@@ -817,7 +810,10 @@ impl Explorer {
                     .rounded(px(4.))
                     .object_fit(ObjectFit::Contain),
             ),
-            None => holder.child(self.icons.draw(icon, icon_size, theme.of_icon(icon))),
+            None => holder.child(
+                self.icons
+                    .draw_entry(&icon, icon_size, theme.of_icon(icon.icon)),
+            ),
         }
     }
 

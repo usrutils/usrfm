@@ -440,7 +440,7 @@ impl Explorer {
 
     /// The shortcut of a command as text.
     fn key(&self, id: &str) -> Option<String> {
-        first_key(&self.settings.keymap, id).map(Into::into)
+        first_key(&self.settings.keymap, id)
     }
 }
 

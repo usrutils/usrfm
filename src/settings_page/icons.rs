@@ -16,22 +16,11 @@ use crate::icon::{CUSTOM, DEFAULT_SIZE, Icon, Pack};
 use crate::settings::{IconColors, IconSettings};
 use crate::theme::Theme;
 use crate::widgets::{
-    action_button, button, code_block, keyboard, mono, problem, setting_label, setting_row,
-    settings_panel, wide_setting,
+    action_button, button, code_block, keyboard, mono, problem, segment, segments, setting_label,
+    setting_row, settings_panel, wide_setting,
 };
 
-/// What is known about the user's own pack.
-struct CustomInfo {
-    /// Author and license, or empty.
-    credit: String,
-    /// The format in words.
-    format: String,
-    /// Number of icons that the pack has, if it is known.
-    found: Option<usize>,
-    /// Icons that come from Phosphor.
-    missing: Vec<String>,
-    problem: Option<String>,
-}
+const PROBLEMS_SHOWN: usize = 4;
 
 const FORMATS: [(&str, &str); 4] = [
     (
@@ -73,24 +62,6 @@ impl Explorer {
         );
     }
 
-    /// The own pack with what is known about it. None: a bundled pack is chosen.
-    fn custom_info(&self) -> Option<CustomInfo> {
-        let icons = &self.settings.icons;
-        (icons.pack == CUSTOM).then(|| CustomInfo {
-            credit: String::new(),
-            format: String::new(),
-            found: None,
-            missing: Vec::new(),
-            // Without a folder there is nothing wrong yet.
-            problem: icons.custom.as_ref().and(self.icons.error.clone()),
-        })
-    }
-
-    /// Icon themes of the desktop, by name.
-    fn installed_themes(&self) -> Vec<(String, PathBuf)> {
-        Vec::new()
-    }
-
     fn choose_custom(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.change(|settings| settings.icons.custom = Some(path), cx);
         self.choose_pack(CUSTOM, cx);
@@ -105,9 +76,9 @@ impl Explorer {
         let icons = &self.settings.icons;
         let pack = self.packs.iter().find(|pack| pack.id == icons.pack);
 
-        let custom = self.custom_info();
+        let own = icons.pack == CUSTOM;
         let label = match &self.icons.error {
-            Some(error) if custom.is_none() => setting_label("Pack", error.clone(), theme.danger),
+            Some(error) if !own => setting_label("Pack", error.clone(), theme.danger),
             _ => setting_label("Pack", "For the whole window", theme.muted),
         };
         let mut rows = vec![
@@ -116,9 +87,8 @@ impl Explorer {
                 .child(self.pack_menu(narrow, theme, cx))
                 .into_any_element(),
         ];
-        let own = custom.is_some();
-        if let Some(info) = custom {
-            rows.extend(self.own_pack(&info, narrow, theme, cx));
+        if own {
+            rows.extend(self.own_pack(narrow, theme, cx));
         }
         if let Some(pack) = pack.filter(|pack| pack.styles.len() > 1) {
             rows.push(self.styles(pack, narrow, theme, cx).into_any_element());
@@ -201,13 +171,7 @@ impl Explorer {
     }
 
     /// Where the own pack is and what usrfm found in it.
-    fn own_pack(
-        &self,
-        info: &CustomInfo,
-        narrow: bool,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    fn own_pack(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let picker = |name: &'static str, folder: bool, cx: &mut Context<Self>| {
             keyboard(button(name, theme), theme).on_click(cx.listener(move |this, _, _, cx| {
                 this.pick(folder, "Use as icon pack", Self::choose_custom, cx);
@@ -220,20 +184,38 @@ impl Explorer {
             .child(picker("Choose folder…", true, cx))
             .child(picker("Choose file…", false, cx));
         let path = self.settings.icons.custom.as_ref();
+        // Without a pack this describes Phosphor, which stands in for it.
+        let info = (path.is_some() && self.icons.error.is_none()).then_some(&self.icons.info);
         let note = match path {
-            Some(_) if !info.format.is_empty() => info.format.clone(),
-            Some(_) => "A folder or a file on this computer".into(),
-            None => "Nothing chosen yet, so you see Phosphor".into(),
+            Some(_) => info.map_or("Phosphor is shown instead", |info| info.format),
+            None => "Nothing chosen yet, so you see Phosphor",
         };
         let mut facts = Vec::new();
-        if !info.credit.is_empty() {
-            facts.push(info.credit.clone());
-        }
-        if let Some(found) = info.found {
-            facts.push(format!("{found} of {} icons found", Icon::ALL.len()));
-        }
-        if !info.missing.is_empty() {
-            facts.push(format!("From Phosphor: {}", info.missing.join(", ")));
+        let mut problems: Vec<String> = Vec::new();
+        if let Some(info) = info {
+            let mut credit = info.name.clone();
+            if let Some(author) = &info.author {
+                credit += &format!(" by {author}");
+            }
+            if let Some(license) = &info.license {
+                credit += &format!(", {license}");
+            }
+            facts.push(credit);
+            let mut found = format!("{} of {} icons found", info.found, Icon::ALL.len());
+            if info.own > 0 {
+                found += &format!(", and {} for single file types", info.own);
+            }
+            facts.push(found);
+            if !info.missing.is_empty() {
+                facts.push(format!("From Phosphor: {}", info.missing.join(", ")));
+            }
+            problems.extend(info.problems.iter().take(PROBLEMS_SHOWN).cloned());
+            let more = info.problems.len().saturating_sub(PROBLEMS_SHOWN);
+            if more > 0 {
+                problems.push(format!("And {more} more"));
+            }
+        } else if path.is_some() {
+            problems.extend(self.icons.error.clone());
         }
         let details = div()
             .px(px(16.))
@@ -243,8 +225,8 @@ impl Explorer {
             .gap(px(8.))
             .children(path.map(|path| code_block(path.display().to_string(), theme)))
             .children(
-                info.problem
-                    .clone()
+                problems
+                    .into_iter()
                     .map(|error| problem(error, theme).text_size(px(12.))),
             )
             .children(
@@ -258,7 +240,24 @@ impl Explorer {
                 .when(path.is_some(), |row| row.child(details))
                 .into_any_element(),
         ];
-        let themes = self.installed_themes();
+        let styles = info.map(|info| info.styles.as_slice()).unwrap_or_default();
+        if styles.len() > 1 {
+            let used = &self.icons.info.style;
+            let styles = styles.iter().map(|name| {
+                let set = name.clone();
+                segment(name.clone(), name == used, theme).on_click(cx.listener(
+                    move |this, _, _, cx| {
+                        this.change(|settings| settings.icons.style = set.clone(), cx);
+                    },
+                ))
+            });
+            let styles = segments(theme).flex_wrap().children(styles);
+            rows.push(
+                wide_setting("Style", "As offered by the pack", styles, narrow, theme)
+                    .into_any_element(),
+            );
+        }
+        let themes = self.settings_view.icon_themes.clone();
         if !themes.is_empty() {
             let current = path;
             let themes = themes.into_iter().map(|(name, path)| {
@@ -491,11 +490,7 @@ impl Explorer {
             .cursor_pointer()
             .hover(|button| button.bg(theme.track))
             .child(div().min_w_0().truncate().child(name))
-            .child(
-                self.icons
-                    .draw(Icon::Chevron, 14., theme.muted)
-                    .with_transformation(gpui::Transformation::rotate(gpui::percentage(0.25))),
-            )
+            .child(self.icons.draw_rotated(Icon::Chevron, 14., theme.muted, 1))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.menu_open = !this.menu_open && !this.menu_just_closed;
                 cx.notify();

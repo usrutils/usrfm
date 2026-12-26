@@ -719,7 +719,7 @@ impl Menu {
     }
 
     /// Always `size` large, since the columns do not grow with the icon size setting.
-    fn icon(&self, icon: Icon, size: f32, color: Rgba) -> gpui::Svg {
+    fn icon(&self, icon: Icon, size: f32, color: Rgba) -> gpui::AnyElement {
         let size = size * DEFAULT_SIZE / self.icons.size;
         self.icons.draw(icon, size, color)
     }

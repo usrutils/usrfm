@@ -3,21 +3,29 @@
 
 //! Icon packs. `assets/icons` is written by `tools/bundle-icons.py`.
 
+mod custom;
+mod drawing;
+mod iconify;
+mod linux;
+
+use std::cell::OnceCell;
 use std::collections::HashMap;
-use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
-use gpui::{Rgba, Svg, prelude::*, px, svg};
+use gpui::{AnyElement, Rgba, Svg, prelude::*, px, svg};
 use serde::Deserialize;
 
-use crate::settings::IconSettings;
+pub use custom::Info;
+use custom::Loaded;
+use drawing::Drawing;
+pub use linux::installed_themes;
+
+use crate::settings::{IconColors, IconSettings};
 
 pub const CUSTOM: &str = "custom";
 /// The icon size setting that draws everything as designed.
 pub const DEFAULT_SIZE: f32 = 20.;
-/// Larger files in a custom pack are not icons.
-const MAX_FILE: u64 = 256 * 1024;
 
 macro_rules! icons {
     ($($icon:ident => $name:literal),+ $(,)?) => {
@@ -143,102 +151,233 @@ pub fn bundled() -> Vec<Pack> {
     .collect()
 }
 
+/// The icon of a file or folder.
+#[derive(Debug, Clone)]
+pub struct EntryIcon {
+    /// The kind of file. The theme has a color for it.
+    pub icon: Icon,
+    /// The pack has an icon for exactly this name or extension.
+    own: Option<Drawing>,
+}
+
 /// The icons as they are drawn, with all icon settings applied.
 pub struct IconSet {
-    svgs: HashMap<Icon, Arc<[u8]>>,
+    drawings: HashMap<Icon, Drawing>,
+    names: HashMap<String, Lazy>,
+    extensions: HashMap<String, Lazy>,
+    adjust: Adjust,
     pub size: f32,
     /// Thickness and fill as drawn by the pack. None: the pack does not support it.
     pub thickness: Option<f32>,
     pub fill: Option<f32>,
+    pub info: Info,
+    /// Why the chosen pack is not used at all. Smaller problems are in `info`.
     pub error: Option<String>,
+}
+
+/// Most icons for names and extensions are never on the screen, so they are only prepared
+/// when they are needed.
+struct Lazy {
+    svg: Arc<str>,
+    drawing: OnceCell<Option<Drawing>>,
+}
+
+/// The settings that change the SVG itself.
+struct Adjust {
+    thickness: Option<f32>,
+    fill: Option<f32>,
+    colors: IconColors,
+}
+
+impl Adjust {
+    fn apply(&self, svg: &str) -> String {
+        let mut svg = svg.to_string();
+        if let Some(value) = self.thickness {
+            svg = set_thickness(&svg, value);
+        }
+        if let Some(value) = self.fill {
+            svg = set_fill(&svg, value);
+        }
+        svg
+    }
+
+    fn drawing(&self, svg: &str) -> Option<Drawing> {
+        Drawing::new(&self.apply(svg), self.colors).ok()
+    }
 }
 
 impl IconSet {
     pub fn new(packs: &[Pack], settings: &IconSettings) -> Self {
-        let fallback = packs[0].style("Bold");
         let mut error = None;
-        let custom = (settings.pack == CUSTOM).then(|| {
-            let icons = match &settings.custom {
-                Some(dir) => read_custom(dir),
-                None => Err("No folder is set for your own icon pack.".into()),
+        let mut custom = None;
+        if settings.pack == CUSTOM {
+            let loaded = match &settings.custom {
+                Some(path) => custom::load(path, &settings.style),
+                None => Err("No icon pack of your own is set.".into()),
             };
-            icons.unwrap_or_else(|message| {
-                error = Some(message);
-                HashMap::new()
-            })
-        });
-        let chosen = match &custom {
-            Some(icons) => icons,
+            match loaded {
+                Ok(pack) => custom = Some(pack),
+                Err(message) => error = Some(message),
+            }
+        }
+        let mut set = match custom {
+            Some(pack) => Self::custom(&pack, settings),
             None => {
                 let pack = packs.iter().find(|pack| pack.id == settings.pack);
-                if pack.is_none() {
+                if pack.is_none() && settings.pack != CUSTOM {
                     error = Some(format!("There is no icon pack called “{}”.", settings.pack));
                 }
-                &pack.unwrap_or(&packs[0]).style(&settings.style).icons
+                Self::bundled(pack.unwrap_or(&packs[0]), settings)
             }
         };
+        set.error = error;
+        let fallback = packs[0].style("Bold");
+        for &icon in Icon::ALL {
+            if let Some(svg) = fallback.icons.get(icon.name()) {
+                let drawing = set.drawings.entry(icon);
+                drawing.or_insert_with(|| Drawing::bundled(svg));
+            }
+        }
+        set
+    }
 
-        let thickness = chosen.values().find_map(|svg| thickness(svg));
-        let fill = chosen.values().filter_map(|svg| fill(svg)).reduce(f32::max);
-        let svgs = Icon::ALL
-            .iter()
-            .filter_map(|&icon| {
-                let own = chosen.get(icon.name());
-                let mut svg = own.or_else(|| fallback.icons.get(icon.name()))?.clone();
-                if own.is_some() {
-                    if let Some(value) = settings.thickness {
-                        svg = set_thickness(&svg, value);
-                    }
-                    if let Some(value) = settings.fill {
-                        svg = set_fill(&svg, value);
-                    }
-                }
-                Some((icon, Arc::from(svg.into_bytes())))
-            })
-            .collect();
+    fn empty<'a>(settings: &IconSettings, svgs: impl Iterator<Item = &'a str> + Clone) -> Self {
         Self {
-            svgs,
+            drawings: HashMap::new(),
+            names: HashMap::new(),
+            extensions: HashMap::new(),
+            adjust: Adjust {
+                thickness: settings.thickness,
+                fill: settings.fill,
+                colors: settings.colors,
+            },
             size: settings.size,
-            thickness,
-            fill,
-            error,
+            thickness: svgs.clone().find_map(thickness),
+            fill: svgs.filter_map(fill).reduce(f32::max),
+            info: Info::default(),
+            error: None,
         }
     }
 
-    /// `size` is the size at the default icon size; the setting scales it.
-    pub fn draw(&self, icon: Icon, size: f32, color: Rgba) -> Svg {
-        let size = (size * self.size / DEFAULT_SIZE).round();
-        draw(self.svgs.get(&icon).map_or(&[], |svg| svg), size, color)
+    fn bundled(pack: &Pack, settings: &IconSettings) -> Self {
+        let style = pack.style(&settings.style);
+        let mut set = Self::empty(settings, style.icons.values().map(|svg| &**svg));
+        for &icon in Icon::ALL {
+            match style.icons.get(icon.name()) {
+                Some(svg) => {
+                    let svg = set.adjust.apply(svg);
+                    set.drawings.insert(icon, Drawing::bundled(&svg));
+                }
+                None => set.info.missing.push(icon.name()),
+            }
+        }
+        set.info.name = pack.name.clone();
+        set.info.author = Some(pack.author.clone());
+        set.info.license = Some(pack.license.clone());
+        set.info.format = "Comes with usrfm";
+        set.info.found = set.drawings.len();
+        if pack.styles.len() > 1 {
+            set.info.styles = pack.styles.iter().map(|style| style.name.clone()).collect();
+            set.info.style = style.name.clone();
+        }
+        set
     }
-}
 
-/// Reads the SVG files that usrfm needs. Known names are in `assets/icons/names.json`.
-fn read_custom(dir: &Path) -> Result<HashMap<String, String>, String> {
-    let names: HashMap<String, Vec<String>> =
-        serde_json::from_str(include_str!("../assets/icons/names.json")).expect("valid names");
-    if !dir.is_dir() {
-        return Err(format!("The icon folder {} does not exist.", dir.display()));
+    fn custom(pack: &Loaded, settings: &IconSettings) -> Self {
+        // In a fixed order, or the sliders could start somewhere else each time.
+        let svgs = Icon::ALL
+            .iter()
+            .filter_map(|icon| Some(&**pack.icons.get(icon)?));
+        let mut set = Self::empty(settings, svgs);
+        if pack.info.format == custom::LINUX {
+            // The shadows and lines in these drawings are not made to be changed.
+            (set.thickness, set.fill) = (None, None);
+            (set.adjust.thickness, set.adjust.fill) = (None, None);
+        }
+        if settings.colors == IconColors::Auto {
+            set.adjust.colors = pack.colors.unwrap_or_default();
+        }
+        for (&icon, svg) in &pack.icons {
+            if let Some(drawing) = set.adjust.drawing(svg) {
+                set.drawings.insert(icon, drawing);
+            }
+        }
+        let lazy = |icons: &HashMap<String, Arc<str>>| {
+            let lazy = |svg: &Arc<str>| Lazy {
+                svg: svg.clone(),
+                drawing: OnceCell::new(),
+            };
+            let icons = icons.iter();
+            icons.map(|(name, svg)| (name.clone(), lazy(svg))).collect()
+        };
+        set.names = lazy(&pack.names);
+        set.extensions = lazy(&pack.extensions);
+        set.info = pack.info.clone();
+        set
     }
-    let read = |name: &str| {
-        let path = dir.join(name).with_extension("svg");
-        let small = fs::metadata(&path).is_ok_and(|file| file.is_file() && file.len() <= MAX_FILE);
-        let text = small.then(|| fs::read_to_string(path).ok()).flatten()?;
-        text.contains("<svg").then_some(text)
-    };
-    let icons: HashMap<_, _> = names
-        .into_iter()
-        .filter_map(|(icon, names)| {
-            let svg = read(&icon).or_else(|| names.iter().find_map(|name| read(name)))?;
-            Some((icon, svg))
-        })
-        .collect();
-    if icons.is_empty() {
-        return Err(format!(
-            "No known icons in {}. usrfm looks for files like folder.svg and home.svg.",
-            dir.display()
-        ));
+
+    /// `size` is the size at the default icon size; the setting scales it.
+    /// Icons with their own colors ignore `color`.
+    pub fn draw(&self, icon: Icon, size: f32, color: Rgba) -> AnyElement {
+        self.draw_rotated(icon, size, color, 0)
     }
-    Ok(icons)
+
+    /// Turned clockwise.
+    pub fn draw_rotated(
+        &self,
+        icon: Icon,
+        size: f32,
+        color: Rgba,
+        quarter_turns: u8,
+    ) -> AnyElement {
+        match self.drawings.get(&icon) {
+            Some(drawing) => drawing.draw(self.scale(size), color, quarter_turns),
+            None => gpui::Empty.into_any_element(),
+        }
+    }
+
+    pub fn draw_entry(&self, entry: &EntryIcon, size: f32, color: Rgba) -> AnyElement {
+        match &entry.own {
+            Some(drawing) => drawing.draw(self.scale(size), color, 0),
+            None => self.draw(entry.icon, size, color),
+        }
+    }
+
+    fn scale(&self, size: f32) -> f32 {
+        (size * self.size / DEFAULT_SIZE).round()
+    }
+
+    /// Picks an icon from the name. Fast enough to be called for every row.
+    pub fn for_entry(&self, name: &Path, is_dir: bool) -> EntryIcon {
+        let icon = if is_dir {
+            Icon::Folder
+        } else {
+            Icon::for_file(name)
+        };
+        let own = self.own_icon(name, is_dir).and_then(|lazy| {
+            let make = || self.adjust.drawing(&lazy.svg);
+            lazy.drawing.get_or_init(make).clone()
+        });
+        EntryIcon { icon, own }
+    }
+
+    fn own_icon(&self, name: &Path, is_dir: bool) -> Option<&Lazy> {
+        if self.names.is_empty() && self.extensions.is_empty() {
+            return None;
+        }
+        let name = name.file_name()?.to_string_lossy();
+        if let Some(icon) = self.names.get(&*name) {
+            return Some(icon);
+        }
+        if is_dir {
+            return None;
+        }
+        // The longest extension first: tar.gz before gz. A dot at the start hides a file.
+        let name = name.to_lowercase();
+        name.char_indices()
+            .filter(|(at, c)| *at > 0 && *c == '.')
+            .find_map(|(at, _)| self.extensions.get(&name[at + 1..]))
+    }
 }
 
 /// Width of the drawing area. Thickness is stored for a 24 px icon.
@@ -326,7 +465,7 @@ mod tests {
             for style in &pack.styles {
                 let icons = IconSet::new(&packs, &set(pack.id, &style.name));
                 assert_eq!(
-                    icons.svgs.len(),
+                    icons.drawings.len(),
                     Icon::ALL.len(),
                     "{} {}",
                     pack.name,
@@ -339,8 +478,7 @@ mod tests {
 
     #[test]
     fn names_match_the_icons() {
-        let names: HashMap<String, Vec<String>> =
-            serde_json::from_str(include_str!("../assets/icons/names.json")).unwrap();
+        let names = &*custom::NAMES;
         assert_eq!(names.len(), Icon::ALL.len());
         assert!(Icon::ALL.iter().all(|icon| names.contains_key(icon.name())));
     }
@@ -366,24 +504,6 @@ mod tests {
         assert_eq!(fill(svg), Some(0.2));
         let changed = set_fill(svg, 0.5);
         assert!(changed.contains(r#"opacity="0.5""#) && changed.contains(r#"opacity="1""#));
-    }
-
-    #[test]
-    fn reads_custom_packs_by_common_names() {
-        let packs = bundled();
-        let dir = std::env::temp_dir().join(format!("usrfm-icons-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let mut settings = set(CUSTOM, "");
-        settings.custom = Some(dir.clone());
-        assert!(IconSet::new(&packs, &settings).error.is_some());
-        let house = r#"<svg viewBox="0 0 24 24" id="mine"></svg>"#;
-        fs::write(dir.join("house.svg"), house).unwrap();
-        let icons = IconSet::new(&packs, &settings);
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(icons.error, None);
-        assert_eq!(&*icons.svgs[&Icon::Home], house.as_bytes());
-        // The rest comes from Phosphor.
-        assert_eq!(icons.svgs.len(), Icon::ALL.len());
     }
 
     #[test]

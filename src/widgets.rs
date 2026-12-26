@@ -281,9 +281,10 @@ pub fn segments(theme: Theme) -> Div {
         .border_color(theme.border)
 }
 
-pub fn segment(name: &'static str, chosen: bool, theme: Theme) -> Stateful<Div> {
+pub fn segment(name: impl Into<SharedString>, chosen: bool, theme: Theme) -> Stateful<Div> {
+    let name = name.into();
     let segment = div()
-        .id(name)
+        .id(name.clone())
         .debug_selector(|| format!("choice {name}"))
         .h(px(26.))
         .px(px(12.))
