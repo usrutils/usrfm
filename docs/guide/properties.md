@@ -18,7 +18,7 @@ Press <kbd>Alt</kbd>+<kbd>Enter</kbd>, or choose **Properties** in the right-cli
 **Content** looks into the file:
 
 - **File signature:** what the first bytes say, no matter what the name is. usrfm warns you when a file that is called `.jpg` is a program.
-- **Checksums:** SHA-256, SHA-1, MD5 and CRC32. Paste a checksum from a website to compare it.
+- **Checksums:** SHA-256, BLAKE3, SHA-1, MD5 and CRC32. Paste a checksum from a website to compare it.
 - **Pictures:** width, height, colors and format.
 - **Text:** lines, encoding and line endings.
 

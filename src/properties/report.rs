@@ -162,6 +162,7 @@ impl Report {
                 "checksums".into(),
                 json!({
                     "sha256": sums.sha256,
+                    "blake3": sums.blake3,
                     "sha1": sums.sha1,
                     "md5": sums.md5,
                     "crc32": sums.crc32,

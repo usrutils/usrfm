@@ -1049,7 +1049,7 @@ impl Properties {
             let text = match &self.sums_error {
                 Some(error) => format!("Cannot calculate them: {error}."),
                 None => format!(
-                    "SHA-256, SHA-1, MD5 and CRC32. Reads the whole file, {}.",
+                    "SHA-256, BLAKE3, SHA-1, MD5 and CRC32. Reads the whole file, {}.",
                     format::size(item.size)
                 ),
             };
@@ -1090,14 +1090,18 @@ impl Properties {
             Some(sums) => match compare(pasted, sums) {
                 Comparison::Empty => None,
                 Comparison::Unknown => Some((
-                    "This is not a SHA-256, SHA-1, MD5 or CRC32 checksum".into(),
+                    "This is not a SHA-256, BLAKE3, SHA-1, MD5 or CRC32 checksum".into(),
                     theme.muted,
                 )),
                 Comparison::Same(name) => {
                     Some((format!("The {name} checksum is the same"), theme.accent))
                 }
-                Comparison::Different(name) => {
-                    Some((format!("The {name} checksum is different"), theme.danger))
+                Comparison::Different(names) => {
+                    let text = match names.as_slice() {
+                        [name] => format!("The {name} checksum is different"),
+                        names => format!("The {} checksums are different", names.join(" and ")),
+                    };
+                    Some((text, theme.danger))
                 }
             },
         };

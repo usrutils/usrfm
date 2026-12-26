@@ -13,6 +13,7 @@ use sha2::Digest;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sums {
     pub sha256: String,
+    pub blake3: String,
     pub sha1: String,
     pub md5: String,
     pub crc32: String,
@@ -20,9 +21,10 @@ pub struct Sums {
 
 impl Sums {
     /// With their names.
-    pub fn all(&self) -> [(&'static str, &str); 4] {
+    pub fn all(&self) -> [(&'static str, &str); 5] {
         [
             ("SHA-256", &self.sha256),
+            ("BLAKE3", &self.blake3),
             ("SHA-1", &self.sha1),
             ("MD5", &self.md5),
             ("CRC32", &self.crc32),
@@ -52,6 +54,7 @@ pub fn calculate(path: &Path, progress: &Progress) -> io::Result<Option<Sums>> {
     let mut file = File::open(path)?;
     let before = file.metadata()?;
     let mut sha256 = sha2::Sha256::new();
+    let mut blake3 = blake3::Hasher::new();
     let mut md5 = md5::Md5::new();
     let mut sha1 = sha1::Sha1::default();
     let mut crc32 = crc32fast::Hasher::new();
@@ -68,6 +71,7 @@ pub fn calculate(path: &Path, progress: &Progress) -> io::Result<Option<Sums>> {
         };
         let part = &part[..length];
         sha256.update(part);
+        blake3.update(part);
         md5.update(part);
         sha1::Digest::update(&mut sha1, part);
         crc32.update(part);
@@ -79,6 +83,7 @@ pub fn calculate(path: &Path, progress: &Progress) -> io::Result<Option<Sums>> {
     }
     Ok(Some(Sums {
         sha256: hex(&sha256.finalize()),
+        blake3: blake3.finalize().to_hex().to_string(),
         sha1: hex(&sha1::Digest::finalize(sha1)),
         md5: hex(&md5.finalize()),
         crc32: format!("{:08x}", crc32.finalize()),
@@ -96,7 +101,8 @@ pub enum Comparison {
     /// It has no length that fits a known checksum.
     Unknown,
     Same(&'static str),
-    Different(&'static str),
+    /// With the names of all checksums that are this long.
+    Different(Vec<&'static str>),
 }
 
 /// Accepts what checksum files and websites contain: spaces, upper case, `sha256:` before it
@@ -120,12 +126,12 @@ pub fn compare(pasted: &str, sums: &Sums) -> Comparison {
         return Comparison::Unknown;
     };
     let all = sums.all();
-    let same_length = all.iter().find(|(_, own)| own.len() == sum.len());
-    match same_length {
-        Some((name, own)) if own.eq_ignore_ascii_case(sum) => Comparison::Same(name),
-        Some((name, _)) => Comparison::Different(name),
-        None => Comparison::Unknown,
+    if let Some((name, _)) = all.iter().find(|(_, own)| own.eq_ignore_ascii_case(sum)) {
+        return Comparison::Same(name);
     }
+    // SHA-256 and BLAKE3 have the same length.
+    let same_length = all.iter().filter(|(_, own)| own.len() == sum.len());
+    Comparison::Different(same_length.map(|(name, _)| *name).collect())
 }
 
 #[cfg(test)]
@@ -153,10 +159,18 @@ mod tests {
             abc.sha256,
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
+        assert_eq!(
+            abc.blake3,
+            "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+        );
         assert_eq!(abc.sha1, "a9993e364706816aba3e25717850c26c9cd0d89d");
         assert_eq!(abc.md5, "900150983cd24fb0d6963f7d28e17f72");
         assert_eq!(abc.crc32, "352441c2");
         let empty = sums(b"");
+        assert_eq!(
+            empty.blake3,
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
         assert_eq!(empty.md5, "d41d8cd98f00b204e9800998ecf8427e");
         assert_eq!(empty.crc32, "00000000");
     }
@@ -179,7 +193,16 @@ mod tests {
             compare("a999 3e36 4706 816a ba3e 2571 7850 c26c 9cd0 d89d"),
             Comparison::Same("SHA-1")
         );
-        assert_eq!(compare(&"0".repeat(40)), Comparison::Different("SHA-1"));
+        for text in [
+            sums.blake3.clone(),
+            format!("{}  my file.iso", sums.blake3),
+            format!("BLAKE3 (my file.iso) = {}", sums.blake3),
+        ] {
+            assert_eq!(compare(&text), Comparison::Same("BLAKE3"));
+        }
+        let different = |names: &[&'static str]| Comparison::Different(names.to_vec());
+        assert_eq!(compare(&"0".repeat(40)), different(&["SHA-1"]));
+        assert_eq!(compare(&"0".repeat(64)), different(&["SHA-256", "BLAKE3"]));
         assert_eq!(compare("hello"), Comparison::Unknown);
         assert_eq!(compare(&"0".repeat(50)), Comparison::Unknown);
     }
