@@ -1,0 +1,592 @@
+// SPDX-FileCopyrightText: 2026 Arne K.
+// SPDX-License-Identifier: EUPL-1.2
+
+//! The title bar with the address, and the sidebar.
+
+use std::sync::{Arc, LazyLock};
+
+use gpui::{Div, FontWeight, Image, ImageFormat, SharedString, Stateful, img};
+
+use super::*;
+use crate::frame::{MAC_BUTTONS, window_buttons};
+use crate::icon::Icon;
+use crate::places::user_name;
+use crate::theme::MONO;
+use crate::widgets::{meter, mono, no_drag, window_glyph};
+
+pub(super) const SIDEBAR: f32 = 228.;
+/// Ids of the sidebar sections in the settings file.
+pub(super) const PERSONAL: &str = "personal";
+pub(super) const DISKS: &str = "disks";
+const CRUMBS_SHOWN: usize = 5;
+
+static LOGO_ON_DARK: LazyLock<Arc<Image>> =
+    LazyLock::new(|| svg_image(include_bytes!("../assets/logo/usrfm-lockup-on-dark.svg")));
+static LOGO_ON_LIGHT: LazyLock<Arc<Image>> =
+    LazyLock::new(|| svg_image(include_bytes!("../assets/logo/usrfm-lockup-on-light.svg")));
+
+fn svg_image(bytes: &[u8]) -> Arc<Image> {
+    Arc::new(Image::from_bytes(ImageFormat::Svg, bytes.to_vec()))
+}
+
+impl Explorer {
+    fn tool(&self, id: &'static str, icon: Icon, enabled: bool, theme: Theme) -> Stateful<Div> {
+        let color = if enabled { theme.text } else { theme.track };
+        no_drag(
+            div()
+                .id(id)
+                .debug_selector(|| id.into())
+                .size(px(32.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .rounded(px(8.))
+                .when(enabled, |button| {
+                    button
+                        .cursor_pointer()
+                        .hover(|button| button.bg(theme.hover))
+                })
+                .child(self.icons.draw(icon, 17., color)),
+        )
+    }
+
+    pub(super) fn title_bar(
+        &self,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let hidden = self.settings.show_hidden;
+        let eye = if hidden { Icon::Visible } else { Icon::Hidden };
+        let logo = if theme.dark {
+            &LOGO_ON_DARK
+        } else {
+            &LOGO_ON_LIGHT
+        };
+        div()
+            .id("title bar")
+            .h(px(52.))
+            .flex_none()
+            .pr(px(10.))
+            .flex()
+            .items_center()
+            .gap(px(2.))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.moving = true),
+            )
+            .on_click(|event, window, _| {
+                if event.click_count() == 2 {
+                    window.zoom_window();
+                }
+            })
+            .child(
+                div()
+                    .w(px(SIDEBAR))
+                    .flex_none()
+                    .pl(px(20. + MAC_BUTTONS))
+                    // The file cursor in the logo is taller than the letters.
+                    .child(img(Arc::clone(logo)).h(px(26.)).w(px(96.2))),
+            )
+            .child(
+                self.tool("back", Icon::Back, !self.back.is_empty(), theme)
+                    .on_click(cx.listener(|this, _, window, cx| this.go_back(&GoBack, window, cx))),
+            )
+            .child(
+                self.tool("forward", Icon::Forward, !self.forward.is_empty(), theme)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.go_forward(&GoForward, window, cx);
+                    })),
+            )
+            .child(
+                self.tool("up", Icon::Up, self.parent().is_some(), theme)
+                    .on_click(cx.listener(|this, _, window, cx| this.go_up(&GoUp, window, cx))),
+            )
+            .child(self.path_bar(theme, cx))
+            .child(self.tool("hidden", eye, true, theme).on_click(cx.listener(
+                |this, _, window, cx| {
+                    this.toggle_hidden(&ToggleHidden, window, cx);
+                },
+            )))
+            .child(
+                self.tool("refresh", Icon::Refresh, true, theme)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.refresh(&Refresh, window, cx);
+                    })),
+            )
+            .child(
+                self.tool("settings", Icon::Settings, true, theme)
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_settings(&OpenSettings, window, cx);
+                    })),
+            )
+            .children(window_buttons(theme, window).map(|buttons| div().ml(px(14.)).child(buttons)))
+    }
+
+    /// The path as buttons, or as a text field after a click beside them.
+    fn path_bar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let editing = self.address.as_ref().map(|(input, _)| input.clone());
+        let border = if editing.is_some() {
+            theme.accent
+        } else {
+            theme.border
+        };
+        let copied = self.copied;
+        div()
+            .id("address")
+            .debug_selector(|| "address".into())
+            .mx(px(8.))
+            .h(px(36.))
+            .flex_1()
+            .min_w_0()
+            .pr(px(4.))
+            .flex()
+            .items_center()
+            .rounded(px(9.))
+            .bg(theme.panel)
+            .border_1()
+            .border_color(border)
+            .font_family(MONO)
+            .cursor_text()
+            .child(match editing {
+                Some(input) => no_drag(div().id("address field"))
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(12.))
+                    .child(input)
+                    .into_any_element(),
+                None => self.crumb_bar(theme, cx).into_any_element(),
+            })
+            .when(self.address_text().is_some(), |bar| {
+                let (icon, color) = if copied {
+                    (Icon::Check, theme.accent)
+                } else {
+                    (Icon::Copy, theme.muted)
+                };
+                bar.child(
+                    no_drag(div().id("copy path"))
+                        .debug_selector(|| "copy path".into())
+                        .size(px(28.))
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .hover(|button| button.bg(theme.hover))
+                        .child(self.icons.draw(icon, 15., color))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.copy_address(cx);
+                        })),
+                )
+            })
+            .on_click(cx.listener(|this, _, window, cx| {
+                this.edit_address(&EditAddress, window, cx);
+            }))
+    }
+
+    fn crumb_bar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let crumbs = match &self.page {
+            Page::Computer => vec![("My PC".into(), Page::Computer)],
+            Page::Settings => vec![("Settings".into(), Page::Settings)],
+            Page::Folder(dir) => crumbs(dir, std::env::home_dir().as_deref()),
+        };
+        let skipped = crumbs.len().saturating_sub(CRUMBS_SHOWN);
+        let last = crumbs.len() - 1;
+        let mut bar = div()
+            .flex_1()
+            .min_w_0()
+            .overflow_hidden()
+            .px(px(6.))
+            .flex()
+            .items_center();
+        if skipped > 0 {
+            bar = bar.child(div().pl(px(6.)).text_color(theme.muted).child("…/"));
+        }
+        let starts_at_root = skipped == 0 && crumbs[0].0 == "/";
+        for (ix, (name, page)) in crumbs.into_iter().enumerate().skip(skipped) {
+            // The root already is a slash.
+            if ix > skipped && !(ix == 1 && starts_at_root) {
+                bar = bar.child(div().text_color(theme.muted).child("/"));
+            }
+            let crumb = div()
+                .id(("crumb", ix))
+                .px(px(6.))
+                .py(px(4.))
+                .max_w(px(240.))
+                .rounded(px(6.))
+                .truncate()
+                .child(name);
+            // A click on the open folder edits the path, like a click beside it.
+            bar = bar.child(if ix == last {
+                crumb.font_weight(FontWeight::BOLD)
+            } else {
+                no_drag(crumb)
+                    .text_color(theme.muted)
+                    .cursor_pointer()
+                    .hover(|crumb| crumb.bg(theme.hover).text_color(theme.text))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.go(page.clone(), cx);
+                    }))
+            });
+        }
+        bar
+    }
+
+    pub(super) fn sorted_folders(&self) -> Vec<&Place> {
+        self.sorted(&self.folders, |place| &place.path)
+    }
+
+    pub(super) fn sorted_disks(&self) -> Vec<&Disk> {
+        self.sorted(&self.disks, |disk| &disk.path)
+    }
+
+    /// In the order of the settings, without hidden entries.
+    fn sorted<'a, T>(&self, items: &'a [T], path: impl Fn(&T) -> &PathBuf) -> Vec<&'a T> {
+        let sidebar = &self.settings.sidebar;
+        let is_hidden = |item: &T| {
+            sidebar
+                .hidden
+                .iter()
+                .any(|key| Path::new(key) == path(item))
+        };
+        let place = |item: &T| {
+            let place = sidebar.order.iter().position(|known| known == path(item));
+            place.unwrap_or(usize::MAX)
+        };
+        let mut sorted: Vec<&T> = items.iter().filter(|item| !is_hidden(item)).collect();
+        sorted.sort_by_key(|item| place(item));
+        sorted
+    }
+
+    /// Sections of the sidebar from top to bottom.
+    pub(super) fn sections(&self) -> Vec<&'static str> {
+        let order = &self.settings.sidebar.sections;
+        let mut sections = [PERSONAL, DISKS];
+        sections.sort_by_key(|id| order.iter().position(|known| known == id).unwrap_or(9));
+        sections.into()
+    }
+
+    /// Puts the dragged section where `target` is.
+    pub(super) fn move_section(&mut self, id: &str, target: &str, cx: &mut Context<Self>) {
+        let sections = moved(self.sections(), &id, &target);
+        self.change_now(
+            |settings| settings.sidebar.sections = sections.iter().map(|&id| id.into()).collect(),
+            cx,
+        );
+    }
+
+    /// Puts the dragged folder or disk where `target` is. Disks that are not there keep their place.
+    pub(super) fn move_place(&mut self, path: &Path, target: &Path, cx: &mut Context<Self>) {
+        let mut order = self.settings.sidebar.order.clone();
+        let folders = self.sorted_folders().into_iter().map(|place| &place.path);
+        let disks = self.sorted_disks().into_iter().map(|disk| &disk.path);
+        let missing: Vec<_> = folders
+            .chain(disks)
+            .filter(|p| !order.contains(p))
+            .cloned()
+            .collect();
+        order.extend(missing);
+        let order = moved(order, &path.to_path_buf(), &target.to_path_buf());
+        self.change_now(|settings| settings.sidebar.order = order.clone(), cx);
+    }
+
+    pub(super) fn toggle_section(&mut self, id: &'static str, cx: &mut Context<Self>) {
+        self.change_now(
+            |settings| {
+                let collapsed = &mut settings.sidebar.collapsed;
+                match collapsed.iter().position(|known| known == id) {
+                    Some(ix) => {
+                        collapsed.remove(ix);
+                    }
+                    None => collapsed.push(id.into()),
+                }
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let mut sidebar = div()
+            .id("sidebar")
+            .w(px(SIDEBAR))
+            .h_full()
+            .flex_none()
+            .px(px(8.))
+            .pt(px(2.))
+            .pb(px(12.))
+            .flex()
+            .flex_col()
+            .gap(px(18.))
+            .overflow_y_scroll()
+            .child(self.sidebar_item("My PC".into(), Icon::Computer, Page::Computer, theme, cx));
+        for id in self.sections() {
+            if self
+                .settings
+                .sidebar
+                .hidden
+                .iter()
+                .any(|hidden| hidden == id)
+            {
+                continue;
+            }
+            let is_open = !self
+                .settings
+                .sidebar
+                .collapsed
+                .iter()
+                .any(|known| known == id);
+            let mut section = div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .gap(px(1.))
+                .child(self.section_title(id, is_open, theme, cx));
+            if is_open && id == PERSONAL {
+                for place in self.sorted_folders() {
+                    let page = Page::Folder(place.path.clone());
+                    let item = self.sidebar_item(place.name.into(), place.icon, page, theme, cx);
+                    section = section.child(self.movable(
+                        item,
+                        id,
+                        place.name.into(),
+                        &place.path,
+                        theme,
+                        cx,
+                    ));
+                }
+            } else if is_open {
+                for disk in self.sorted_disks() {
+                    let page = Page::Folder(disk.path.clone());
+                    let name = SharedString::from(disk.name.clone());
+                    let item = self
+                        .sidebar_item(name.clone(), disk_icon(disk), page, theme, cx)
+                        .h(px(52.))
+                        .child(
+                            mono(format!("{:.0}%", disk.fill() * 100.))
+                                .h(px(34.))
+                                .flex()
+                                .items_center()
+                                .text_size(px(12.)),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(42.))
+                                .right(px(12.))
+                                .bottom(px(11.))
+                                .child(meter(disk.fill(), 20, 6., theme)),
+                        );
+                    section = section.child(self.movable(item, id, name, &disk.path, theme, cx));
+                }
+            }
+            sidebar = sidebar.child(section);
+        }
+        sidebar
+    }
+
+    /// Click: collapse. Drag: change the order.
+    fn section_title(
+        &self,
+        id: &'static str,
+        is_open: bool,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let name = SharedString::from(section_name(id));
+        let arrow = if is_open {
+            "M2.5 4.5L6 8L9.5 4.5"
+        } else {
+            "M4.5 2.5L8 6L4.5 9.5"
+        };
+        div()
+            .id(id)
+            .debug_selector(|| format!("section {id}"))
+            .h(px(28.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .rounded(px(7.))
+            .border_t_2()
+            .border_color(theme.frame)
+            .text_size(px(12.))
+            .text_color(theme.muted)
+            .cursor_pointer()
+            .hover(|title| title.text_color(theme.text))
+            .child(div().truncate().child(name.clone()))
+            .child(window_glyph(arrow, theme.muted).size(px(10.)).flex_none())
+            .on_mouse_down(MouseButton::Right, self.section_menu(id, cx))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(id, cx)))
+            .on_drag(DraggedSection(id), move |_, at, _, cx| {
+                let name = name.clone();
+                cx.new(|_| Dragged { name, at })
+            })
+            .drag_over::<DraggedSection>(move |style, _, _, _| style.border_color(theme.accent))
+            .on_drop(cx.listener(move |this, dragged: &DraggedSection, _, cx| {
+                this.move_section(dragged.0, id, cx);
+            }))
+    }
+
+    fn movable(
+        &self,
+        item: Stateful<Div>,
+        section: &'static str,
+        name: SharedString,
+        path: &Path,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let target = path.to_path_buf();
+        let dragged = DraggedPlace {
+            section,
+            path: path.to_path_buf(),
+        };
+        item.on_mouse_down(MouseButton::Right, self.place_menu(path, cx))
+            .on_drag(dragged, move |_, at, _, cx| {
+                let name = name.clone();
+                cx.new(|_| Dragged { name, at })
+            })
+            .drag_over::<DraggedPlace>(move |style, dragged, _, _| {
+                if dragged.section == section {
+                    style.bg(theme.selected)
+                } else {
+                    style
+                }
+            })
+            .on_drop(cx.listener(move |this, dragged: &DraggedPlace, _, cx| {
+                if dragged.section == section {
+                    this.move_place(&dragged.path, &target, cx);
+                }
+            }))
+    }
+
+    fn sidebar_item(
+        &self,
+        name: SharedString,
+        icon: Icon,
+        page: Page,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let open = self.page == page;
+        let color = if open { theme.accent } else { theme.muted };
+        div()
+            .id(SharedString::from(format!("side {name} {page:?}")))
+            .debug_selector(|| format!("side {name}"))
+            .relative()
+            .h(px(34.))
+            .flex_none()
+            .px(px(12.))
+            .flex()
+            .gap(px(12.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .map(|item| {
+                if open {
+                    item.bg(theme.hover)
+                } else {
+                    item.text_color(theme.muted)
+                        .hover(|item| item.bg(theme.raised).text_color(theme.text))
+                }
+            })
+            .child(
+                div()
+                    .h(px(34.))
+                    .flex()
+                    .items_center()
+                    .child(self.icons.draw(icon, 18., color)),
+            )
+            .child(
+                div()
+                    .h(px(34.))
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .child(div().w_full().truncate().child(name)),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx)))
+    }
+}
+
+/// `items` with `item` at the place of `target`.
+fn moved<T: PartialEq>(mut items: Vec<T>, item: &T, target: &T) -> Vec<T> {
+    let place = |wanted: &T| items.iter().position(|known| known == wanted);
+    if let (Some(from), Some(to)) = (place(item), place(target)) {
+        let item = items.remove(from);
+        items.insert(to, item);
+    }
+    items
+}
+
+pub(super) fn section_name(id: &str) -> String {
+    if id == DISKS {
+        "Disks".into()
+    } else {
+        user_name()
+    }
+}
+
+struct DraggedSection(&'static str);
+
+struct DraggedPlace {
+    section: &'static str,
+    path: PathBuf,
+}
+
+/// The name that follows the mouse.
+struct Dragged {
+    name: SharedString,
+    at: gpui::Point<Pixels>,
+}
+
+impl Render for Dragged {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        div().pl(self.at.x).pt(self.at.y).child(
+            div()
+                .px(px(12.))
+                .py(px(7.))
+                .rounded(px(8.))
+                .bg(theme.raised)
+                .border_1()
+                .border_color(theme.accent)
+                .text_color(theme.text)
+                .font_family(SANS)
+                .text_size(px(13.))
+                .child(self.name.clone()),
+        )
+    }
+}
+
+/// Path parts from the home folder, or from the root when outside of it.
+pub(super) fn crumbs(dir: &Path, home: Option<&Path>) -> Vec<(SharedString, Page)> {
+    let mut crumbs = Vec::new();
+    for path in dir.ancestors() {
+        let is_home = home == Some(path);
+        let name = if is_home {
+            "Home".into()
+        } else {
+            let name = path.file_name().unwrap_or(path.as_os_str());
+            SharedString::from(name.to_string_lossy().into_owned())
+        };
+        crumbs.push((name, Page::Folder(path.to_path_buf())));
+        if is_home {
+            break;
+        }
+    }
+    crumbs.reverse();
+    crumbs
+}
+
+pub(super) fn disk_icon(disk: &Disk) -> Icon {
+    if disk.removable {
+        Icon::Usb
+    } else {
+        Icon::Disk
+    }
+}

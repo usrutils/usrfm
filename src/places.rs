@@ -40,6 +40,23 @@ impl Disk {
     }
 }
 
+/// The name of the signed-in user, as the title for their folders.
+pub fn user_name() -> String {
+    let from_env = std::env::var(if cfg!(windows) { "USERNAME" } else { "USER" });
+    from_env
+        .ok()
+        .filter(|name| !name.is_empty())
+        .or_else(|| {
+            Some(
+                dirs::home_dir()?
+                    .file_name()?
+                    .to_string_lossy()
+                    .into_owned(),
+            )
+        })
+        .unwrap_or_else(|| "Personal".into())
+}
+
 pub fn user_folders() -> Vec<Place> {
     let home = dirs::home_dir();
     [

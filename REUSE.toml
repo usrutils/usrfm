@@ -126,3 +126,15 @@ path = ["assets/icons/pixelarticons.json"]
 precedence = "override"
 SPDX-FileCopyrightText = "2019 Gerrit Halfmann"
 SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/fonts/Hack-*.ttf"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2018 Source Foundry Authors", "2003 Bitstream, Inc."]
+SPDX-License-Identifier = "LicenseRef-Hack"
+
+[[annotations]]
+path = ["assets/fonts/DejaVuSans*.ttf"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2003 Bitstream, Inc.", "2006 Tavmjong Bah"]
+SPDX-License-Identifier = "LicenseRef-DejaVu"

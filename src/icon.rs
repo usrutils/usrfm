@@ -14,6 +14,8 @@ use serde::Deserialize;
 use crate::settings::IconSettings;
 
 pub const CUSTOM: &str = "custom";
+/// The icon size setting that draws everything as designed.
+pub const DEFAULT_SIZE: f32 = 20.;
 /// Larger files in a custom pack are not icons.
 const MAX_FILE: u64 = 256 * 1024;
 
@@ -35,11 +37,11 @@ macro_rules! icons {
 
 icons! {
     Archive => "archive", Back => "back", Check => "check", Chevron => "chevron", Code => "code",
-    Computer => "computer", Desktop => "desktop", Disk => "disk", Documents => "documents",
+    Computer => "computer", Copy => "copy", Desktop => "desktop", Disk => "disk", Documents => "documents",
     Downloads => "downloads", File => "file", Folder => "folder", Forward => "forward",
-    Hidden => "hidden", Home => "home", Music => "music", Pictures => "pictures",
-    Refresh => "refresh", Settings => "settings", Text => "text", Up => "up", Usb => "usb",
-    Videos => "videos", Visible => "visible",
+    Hidden => "hidden", Home => "home", Menu => "menu", Music => "music", Pictures => "pictures",
+    Refresh => "refresh", Settings => "settings", Terminal => "terminal", Text => "text", Up => "up", Usb => "usb",
+    Videos => "videos", Visible => "visible", Window => "window",
 }
 
 impl Icon {
@@ -79,6 +81,22 @@ pub struct Pack {
 pub struct Style {
     pub name: String,
     icons: HashMap<String, String>,
+}
+
+impl Style {
+    /// Draws the icon as the pack has it, without any settings.
+    pub fn draw(&self, icon: Icon, size: f32, color: Rgba) -> Option<Svg> {
+        let svg = self.icons.get(icon.name())?;
+        Some(draw(svg.as_bytes(), size, color))
+    }
+}
+
+fn draw(data: &[u8], size: f32, color: Rgba) -> Svg {
+    svg()
+        .data(data)
+        .size(px(size))
+        .flex_none()
+        .text_color(color)
 }
 
 impl Pack {
@@ -187,12 +205,10 @@ impl IconSet {
         }
     }
 
+    /// `size` is the size at the default icon size; the setting scales it.
     pub fn draw(&self, icon: Icon, size: f32, color: Rgba) -> Svg {
-        svg()
-            .data(self.svgs.get(&icon).map_or(&[], |svg| svg))
-            .size(px(size))
-            .flex_none()
-            .text_color(color)
+        let size = (size * self.size / DEFAULT_SIZE).round();
+        draw(self.svgs.get(&icon).map_or(&[], |svg| svg), size, color)
     }
 }
 

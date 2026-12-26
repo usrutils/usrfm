@@ -39,6 +39,13 @@
   "monitor",
   "desktop"
  ],
+ "copy": [
+  "copy",
+  "content-copy",
+  "duplicate",
+  "file-copy",
+  "files"
+ ],
  "desktop": [
   "desktop",
   "monitor",
@@ -90,6 +97,12 @@
   "house",
   "home"
  ],
+ "menu": [
+  "list",
+  "menu",
+  "list-bullets",
+  "menu-fold"
+ ],
  "music": [
   "music-notes",
   "music",
@@ -113,6 +126,16 @@
   "cog",
   "gear",
   "setting"
+ ],
+ "terminal": [
+  "terminal-window",
+  "terminal",
+  "terminal-2",
+  "command-line",
+  "console",
+  "window-terminal",
+  "terminal-box",
+  "code-box"
  ],
  "text": [
   "file-text",
@@ -140,5 +163,14 @@
   "eye",
   "visibility",
   "show"
+ ],
+ "window": [
+  "app-window",
+  "window",
+  "window-new",
+  "browser",
+  "browser-window",
+  "application",
+  "open-in-new"
  ]
 }

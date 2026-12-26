@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+
+[Desktop Entry]
+Type=Application
+Name=usrfm
+GenericName=File Manager
+Comment=Cross-platform file manager
+Exec=usrfm %f
+Icon=org.usrutils.usrfm
+StartupWMClass=org.usrutils.usrfm
+MimeType=inode/directory;
+Categories=System;FileTools;FileManager;

@@ -19,6 +19,14 @@ pub struct Entry {
     /// None for folders and for files that cannot be read.
     pub size: Option<u64>,
     pub modified: Option<SystemTime>,
+    /// None where the file system does not know it.
+    pub created: Option<SystemTime>,
+}
+
+/// Number of entries that are not hidden.
+pub fn count(dir: &Path) -> Option<usize> {
+    let items = fs::read_dir(dir).ok()?;
+    Some(items.flatten().filter(|item| !is_hidden(item)).count())
 }
 
 /// Reads a folder, folders first, then by name without regard to case.
@@ -35,7 +43,8 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
             is_dir,
             is_hidden: is_hidden(&item),
             size: meta.as_ref().filter(|_| !is_dir).map(fs::Metadata::len),
-            modified: meta.and_then(|meta| meta.modified().ok()),
+            modified: meta.as_ref().and_then(|meta| meta.modified().ok()),
+            created: meta.and_then(|meta| meta.created().ok()),
             path,
         });
     }
@@ -78,6 +87,7 @@ mod tests {
             is_hidden: false,
             size: None,
             modified: None,
+            created: None,
         }
     }
 
@@ -99,6 +109,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("usrfm-test-{}", std::process::id()));
         fs::create_dir_all(dir.join("sub")).unwrap();
         fs::write(dir.join(".file"), "abc").unwrap();
+        assert_eq!(count(&dir), Some(1));
         let entries = read(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(entries.len(), 2);

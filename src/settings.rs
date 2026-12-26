@@ -3,26 +3,70 @@
 
 //! The settings file. The settings page and hand edits use the same file.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
-use serde::Deserialize;
-use toml_edit::{DocumentMut, Item, Table, value};
+use serde::{Deserialize, Serialize};
+use toml_edit::{DocumentMut, Item, Table};
 
 pub const SIZE: (f32, f32) = (14., 32.);
 pub const THICKNESS: (f32, f32) = (0.5, 3.);
 pub const FILL: (f32, f32) = (0.05, 0.8);
+pub const ROW_HEIGHT: (f32, f32) = (26., 56.);
+pub const FONT_SIZE: (f32, f32) = (11., 18.);
+pub const COLUMN_WIDTH: (f32, f32) = (56., 600.);
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub show_hidden: bool,
     /// Remember recently opened folders.
     pub recent: bool,
+    /// Add up the content of folders for the size column.
+    pub folder_sizes: bool,
+    /// How folders are shown.
+    pub view: View,
+    pub appearance: Appearance,
     pub icons: IconSettings,
+    pub columns: Columns,
+    pub sidebar: Sidebar,
+    pub start: Start,
+    pub open: Opening,
+    pub keymap: Keymap,
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum View {
+    #[default]
+    Details,
+    List,
+    Grid,
+    Gallery,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Appearance {
+    pub theme: ThemeChoice,
+    /// `#rrggbb`. None: the usrfm green.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+    pub row_height: f32,
+    pub font_size: f32,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ThemeChoice {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct IconSettings {
     /// File name of a bundled pack, or `custom`.
@@ -31,11 +75,115 @@ pub struct IconSettings {
     pub style: String,
     pub size: f32,
     /// Line thickness on a 24 px icon. None: as drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub thickness: Option<f32>,
     /// Strength of the second tone. None: as drawn.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub fill: Option<f32>,
-    /// Folder with SVG files, used when `pack` is `custom`.
+    pub colors: IconColors,
+    /// The user's own pack, used when `pack` is `custom`: a folder or an Iconify JSON file.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub custom: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IconColors {
+    /// Colorful icons keep their colors, single-color icons follow the theme.
+    #[default]
+    Auto,
+    Theme,
+    Original,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Column {
+    #[default]
+    Name,
+    Size,
+    Kind,
+    Modified,
+    Created,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Columns {
+    pub sort: Column,
+    pub descending: bool,
+    /// Columns after the name, from left to right.
+    pub shown: Vec<Column>,
+    pub widths: BTreeMap<Column, f32>,
+}
+
+impl Columns {
+    pub fn width(&self, column: Column) -> f32 {
+        let default = match column {
+            Column::Size => 96.,
+            Column::Kind => 120.,
+            _ => 152.,
+        };
+        self.widths.get(&column).copied().unwrap_or(default)
+    }
+}
+
+/// Order of things in the sidebar. What is not listed comes last, in its usual order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sidebar {
+    /// `personal` and `disks`.
+    pub sections: Vec<String>,
+    pub collapsed: Vec<String>,
+    pub hidden: Vec<String>,
+    /// Paths of folders and disks.
+    pub order: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Start {
+    pub page: StartPage,
+    /// Used when `page` is `folder`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum StartPage {
+    #[default]
+    MyPc,
+    LastFolder,
+    Folder,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Opening {
+    pub single_click: bool,
+    /// Command that opens a terminal. Empty: find the terminal of the system.
+    pub terminal: Vec<String>,
+    /// Command by file extension, without the dot. Others open in the default program.
+    pub programs: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Keymap {
+    pub preset: Preset,
+    /// Keys by action. Replaces what the preset has for that action.
+    pub keys: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Preset {
+    #[default]
+    Usrfm,
+    Windows,
+    Macos,
+    Vim,
 }
 
 impl Default for Settings {
@@ -43,7 +191,26 @@ impl Default for Settings {
         Self {
             show_hidden: false,
             recent: true,
+            folder_sizes: false,
+            view: View::default(),
+            appearance: Appearance::default(),
             icons: IconSettings::default(),
+            columns: Columns::default(),
+            sidebar: Sidebar::default(),
+            start: Start::default(),
+            open: Opening::default(),
+            keymap: Keymap::default(),
+        }
+    }
+}
+
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            theme: ThemeChoice::default(),
+            accent: None,
+            row_height: 34.,
+            font_size: 13.,
         }
     }
 }
@@ -56,7 +223,30 @@ impl Default for IconSettings {
             size: 20.,
             thickness: None,
             fill: None,
+            colors: IconColors::default(),
             custom: None,
+        }
+    }
+}
+
+impl Default for Columns {
+    fn default() -> Self {
+        Self {
+            sort: Column::default(),
+            descending: false,
+            shown: vec![Column::Size, Column::Modified],
+            widths: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for Sidebar {
+    fn default() -> Self {
+        Self {
+            sections: vec!["personal".into(), "disks".into()],
+            collapsed: Vec::new(),
+            hidden: Vec::new(),
+            order: Vec::new(),
         }
     }
 }
@@ -74,15 +264,34 @@ pub fn load(path: &Path) -> Result<Settings, String> {
 fn parse(text: &str) -> Result<Settings, String> {
     let mut settings: Settings =
         toml_edit::de::from_str(text).map_err(|error| error.to_string())?;
-    let icons = &mut settings.icons;
     // NaN would survive clamp and break the layout.
-    icons.size = if icons.size.is_nan() { 20. } else { icons.size };
-    icons.size = icons.size.clamp(SIZE.0, SIZE.1);
-    let limit = |value: Option<f32>, (min, max): (f32, f32)| {
-        value.filter(|v| !v.is_nan()).map(|v| v.clamp(min, max))
+    let limit = |value: f32, (min, max): (f32, f32), default: f32| {
+        if value.is_nan() {
+            default
+        } else {
+            value.clamp(min, max)
+        }
     };
-    icons.thickness = limit(icons.thickness, THICKNESS);
-    icons.fill = limit(icons.fill, FILL);
+    let limit_some = |value: Option<f32>, range: (f32, f32)| {
+        value.filter(|v| !v.is_nan()).map(|v| limit(v, range, v))
+    };
+    let icons = &mut settings.icons;
+    icons.size = limit(icons.size, SIZE, 20.);
+    icons.thickness = limit_some(icons.thickness, THICKNESS);
+    icons.fill = limit_some(icons.fill, FILL);
+    let look = &mut settings.appearance;
+    look.row_height = limit(look.row_height, ROW_HEIGHT, 34.);
+    look.font_size = limit(look.font_size, FONT_SIZE, 13.);
+    let columns = &mut settings.columns;
+    for width in columns.widths.values_mut() {
+        *width = limit(*width, COLUMN_WIDTH, 120.);
+    }
+    let mut seen = vec![Column::Name];
+    columns.shown.retain(|column| {
+        let new = !seen.contains(column);
+        seen.push(*column);
+        new
+    });
     Ok(settings)
 }
 
@@ -104,51 +313,109 @@ pub fn save(path: &Path, settings: &Settings) -> io::Result<()> {
     fs::rename(&temporary, &target)
 }
 
-fn update(old: &str, settings: &Settings) -> Result<String, toml_edit::TomlError> {
-    let mut document: DocumentMut = old.parse()?;
-    set(
-        document.as_table_mut(),
-        "show_hidden",
-        Some(settings.show_hidden.into()),
-    );
-    set(
-        document.as_table_mut(),
-        "recent",
-        Some(settings.recent.into()),
-    );
-    if !document.get("icons").is_some_and(Item::is_table) {
-        document["icons"] = Item::Table(Table::new());
+/// Keys that are missing in the new settings when they are not set.
+const OPTIONAL: [(&str, &str); 5] = [
+    ("appearance", "accent"),
+    ("icons", "thickness"),
+    ("icons", "fill"),
+    ("icons", "custom"),
+    ("start", "folder"),
+];
+/// Tables whose keys are chosen by the user, so a missing key was removed.
+const MAPS: [(&str, &str); 3] = [
+    ("columns", "widths"),
+    ("open", "programs"),
+    ("keymap", "keys"),
+];
+
+fn update(old: &str, settings: &Settings) -> Result<String, String> {
+    let mut document: DocumentMut = old
+        .parse()
+        .map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let new = toml_edit::ser::to_document(settings).map_err(|error| error.to_string())?;
+    for (table, key) in OPTIONAL {
+        if new.get(table).and_then(|t| t.get(key)).is_none()
+            && let Some(old) = document.get_mut(table).and_then(Item::as_table_like_mut)
+        {
+            old.remove(key);
+        }
     }
-    let icons = &settings.icons;
-    let table = document["icons"].as_table_mut().expect("set above");
-    set(table, "pack", Some(icons.pack.as_str().into()));
-    set(table, "style", Some(icons.style.as_str().into()));
-    set(table, "size", Some(round(icons.size).into()));
-    set(table, "thickness", icons.thickness.map(|v| round(v).into()));
-    set(table, "fill", icons.fill.map(|v| round(v).into()));
-    let custom = icons.custom.as_ref().map(|path| path.to_string_lossy());
-    set(table, "custom", custom.map(|path| path.as_ref().into()));
+    for (table, map) in MAPS {
+        let kept = new
+            .get(table)
+            .and_then(|t| t.get(map))
+            .and_then(Item::as_table_like);
+        if let Some(old) = document
+            .get_mut(table)
+            .and_then(|t| t.get_mut(map))
+            .and_then(Item::as_table_like_mut)
+        {
+            let gone: Vec<String> = old
+                .iter()
+                .map(|(key, _)| key.to_string())
+                .filter(|key| kept.is_none_or(|kept| !kept.contains_key(key)))
+                .collect();
+            for key in gone {
+                old.remove(&key);
+            }
+        }
+    }
+    merge(document.as_table_mut(), new.as_table());
     Ok(document.to_string())
 }
 
-fn set(table: &mut Table, key: &str, new: Option<toml_edit::Value>) {
-    let Some(mut new) = new else {
-        table.remove(key);
-        return;
-    };
-    match table.get_mut(key).and_then(Item::as_value_mut) {
-        Some(old) => {
-            // Keeps a comment behind the value.
-            *new.decor_mut() = old.decor().clone();
-            *old = new;
+/// Copies values that differ and leaves the rest of the text as it is.
+fn merge(old: &mut dyn toml_edit::TableLike, new: &dyn toml_edit::TableLike) {
+    for (key, item) in new.iter() {
+        if let Some(table) = item.as_table_like() {
+            if old.get(key).and_then(Item::as_table_like).is_none() {
+                if table.is_empty() {
+                    continue;
+                }
+                old.insert(key, Item::Table(Table::new()));
+            }
+            let old = old.get_mut(key).and_then(Item::as_table_like_mut);
+            merge(old.expect("set above"), table);
+            continue;
         }
-        None => table[key] = value(new),
+        let Some(new) = item.as_value().map(shorten) else {
+            continue;
+        };
+        match old.get_mut(key).and_then(Item::as_value_mut) {
+            Some(old) if text(old) == text(&new) => {}
+            Some(old) => {
+                let mut new = new;
+                // Keeps a comment behind the value.
+                *new.decor_mut() = old.decor().clone();
+                *old = new;
+            }
+            None => {
+                old.insert(key, Item::Value(new));
+            }
+        }
     }
 }
 
-/// Avoids 0.30000001192092896 in the file.
-fn round(value: f32) -> f64 {
-    (f64::from(value) * 100.).round() / 100.
+/// Settings are f32. Writes 0.3 instead of 0.30000001192092896.
+fn shorten(value: &toml_edit::Value) -> toml_edit::Value {
+    match value
+        .as_float()
+        .map(|number| (number as f32).to_string().parse::<f64>())
+    {
+        Some(Ok(number)) => number.into(),
+        _ => value.clone(),
+    }
+}
+
+/// The value without spaces around it. 2 and 2.0 are equal.
+fn text(value: &toml_edit::Value) -> String {
+    let number = value
+        .as_float()
+        .or_else(|| value.as_integer().map(|n| n as f64));
+    match number {
+        Some(number) => (number as f32).to_string(),
+        None => value.clone().decorated("", "").to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -183,6 +450,29 @@ mod tests {
             "{new}"
         );
         assert_eq!(parse(&new).unwrap(), settings);
+        // Saving again changes nothing.
+        assert_eq!(update(&new, &settings).unwrap(), new);
+    }
+
+    #[test]
+    fn removes_keys_the_user_removed() {
+        let old = "[keymap.keys]\nrefresh = [\"f5\"] # mine\nopen = [\"o\"]\n";
+        let mut settings = parse(old).unwrap();
+        settings.keymap.keys.remove("open");
+        settings.columns.widths.insert(Column::Size, 80.5);
+        let new = update(old, &settings).unwrap();
+        assert!(
+            new.contains("refresh = [\"f5\"] # mine") && !new.contains("[\"o\"]"),
+            "{new}"
+        );
+        assert!(new.contains("size = 80.5"), "{new}");
+        assert_eq!(parse(&new).unwrap(), settings);
+    }
+
+    #[test]
+    fn name_is_always_the_first_column() {
+        let settings = parse("[columns]\nshown = [\"size\", \"name\", \"size\"]").unwrap();
+        assert_eq!(settings.columns.shown, [Column::Size]);
     }
 
     #[test]

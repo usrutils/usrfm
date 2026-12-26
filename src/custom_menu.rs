@@ -1,0 +1,698 @@
+// SPDX-FileCopyrightText: 2026 Arne K.
+// SPDX-License-Identifier: EUPL-1.2
+
+//! The right-click menu, built from the files of a folder.
+//!
+//! Every folder is a submenu and every `.toml` file an entry. An executable file is an entry
+//! too and gets the selected paths as arguments. The files are sorted by name; a number at
+//! the start only sorts and is not shown.
+
+use std::cell::OnceCell;
+use std::cmp::Reverse;
+use std::ffi::{OsStr, OsString};
+use std::io::{self, Write};
+use std::path::{Component, Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Mutex;
+use std::{fs, process};
+
+use gpui::{App, SharedString, Window};
+use serde::Deserialize;
+
+use crate::icon::Icon;
+use crate::launch;
+use crate::menu::{self, Item};
+
+/// Submenus inside each other.
+const MAX_DEPTH: usize = 5;
+const MAX_ENTRIES: usize = 200;
+/// Larger files are not entries.
+const MAX_FILE: u64 = 64 * 1024;
+
+/// What a new user finds in the folder. The gaps in the numbers leave room for own entries.
+const STANDARD: &[(&str, &str)] = &[
+    (
+        "10-open.toml",
+        r#"# Opens the selected files and folders.
+# This menu is made of the files in this folder. Change, delete or add files as you like.
+# Delete the whole folder to get the standard menu back.
+name = "Open"
+action = "open"
+icon = "folder"
+show_for = "selection"
+"#,
+    ),
+    (
+        "15-open-in-new-window.toml",
+        r#"# Opens the folder in a second window.
+name = "Open in new window"
+action = "open-in-new-window"
+icon = "window"
+show_for = "folders"
+"#,
+    ),
+    (
+        "20-open-in-terminal.toml",
+        r#"# Opens your terminal in the folder.
+name = "Open in terminal"
+action = "open-in-terminal"
+icon = "terminal"
+"#,
+    ),
+    (
+        "30-separator.toml",
+        "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
+    ),
+    (
+        "40-copy-absolute-path.toml",
+        r#"# Copies the whole path, one line for each selected file.
+name = "Copy absolute path"
+action = "copy-absolute-path"
+icon = "copy"
+"#,
+    ),
+    (
+        "45-copy-relative-path.toml",
+        r#"# Copies the path as seen from the open folder.
+name = "Copy relative path"
+action = "copy-relative-path"
+icon = "copy"
+show_for = "selection"
+"#,
+    ),
+    (
+        "50-copy-name.toml",
+        r#"# Copies only the file name.
+name = "Copy name"
+action = "copy-name"
+icon = "copy"
+show_for = "selection"
+"#,
+    ),
+    (
+        "60-separator.toml",
+        "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
+    ),
+    (
+        "70-select-all.toml",
+        r#"# Selects everything in the open folder.
+name = "Select all"
+action = "select-all"
+show_for = "empty"
+"#,
+    ),
+    (
+        "75-show-hidden-files.toml",
+        r#"# Shows or hides hidden files. The menu has a check mark while they are shown.
+name = "Show hidden files"
+action = "toggle-hidden"
+show_for = "empty"
+"#,
+    ),
+    (
+        "80-refresh.toml",
+        r#"# Reads the open folder again.
+name = "Refresh"
+action = "refresh"
+icon = "refresh"
+show_for = "empty"
+"#,
+    ),
+];
+
+macro_rules! built_ins {
+    ($($action:ident => $name:literal),+ $(,)?) => {
+        /// What usrfm can do itself, without another program.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+        pub enum BuiltIn { $($action),+ }
+
+        impl BuiltIn {
+            /// `name` as in the files.
+            fn from_name(name: &str) -> Option<Self> {
+                match name { $($name => Some(Self::$action),)+ _ => None }
+            }
+        }
+    };
+}
+
+built_ins! {
+    Open => "open",
+    OpenInNewWindow => "open-in-new-window",
+    OpenInTerminal => "open-in-terminal",
+    CopyAbsolutePath => "copy-absolute-path",
+    CopyRelativePath => "copy-relative-path",
+    CopyName => "copy-name",
+    SelectAll => "select-all",
+    ToggleHidden => "toggle-hidden",
+    Refresh => "refresh",
+    Separator => "separator",
+}
+
+/// What the menu shows about the built-in actions.
+#[derive(Default)]
+pub struct State {
+    /// Sets the check mark of `ToggleHidden`.
+    pub hidden_shown: bool,
+    /// Shortcuts as shown on the right.
+    pub keys: Vec<(BuiltIn, SharedString)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Node {
+    Folder {
+        name: String,
+        nodes: Vec<Node>,
+    },
+    Entry(Entry),
+    /// Shown disabled. The text says which file and what is wrong.
+    Broken(String),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Entry {
+    name: String,
+    icon: Option<Icon>,
+    run: Run,
+    show_for: ShowFor,
+    /// In lower case. Empty: all.
+    extensions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Run {
+    /// Program and arguments, with placeholders.
+    Command(Vec<String>),
+    /// Gets the selected paths as arguments.
+    Script(PathBuf),
+    BuiltIn(BuiltIn),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ShowFor {
+    #[default]
+    Any,
+    /// Files or folders are selected.
+    Selection,
+    Files,
+    /// The open folder counts as one if nothing is selected.
+    Folders,
+    /// Nothing is selected.
+    Empty,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct EntryFile {
+    name: Option<String>,
+    command: Option<Vec<String>>,
+    action: Option<String>,
+    icon: Option<String>,
+    #[serde(default)]
+    show_for: ShowFor,
+    #[serde(default)]
+    extensions: Vec<String>,
+}
+
+// Reading
+
+/// Reads the entries. A missing folder gives an empty list.
+pub fn load(dir: &Path) -> Vec<Node> {
+    read(dir).unwrap_or_default()
+}
+
+/// Like `load`, but creates a missing folder with the standard entries first. If that is not
+/// possible or the folder cannot be read, the standard entries are used without files.
+pub fn load_or_standard(dir: &Path) -> Vec<Node> {
+    if let Err(error) = write_defaults(dir) {
+        eprintln!("usrfm: cannot create {}: {error}", dir.display());
+    }
+    read(dir).unwrap_or_else(|error| {
+        eprintln!("usrfm: cannot read {}: {error}", dir.display());
+        standard()
+    })
+}
+
+/// The standard entries without any files.
+pub fn standard() -> Vec<Node> {
+    let parsed = STANDARD.iter().map(|(file, text)| parse(file, text));
+    parsed.collect()
+}
+
+/// Creates the folder with the standard entries, if there is none.
+pub fn write_defaults(dir: &Path) -> io::Result<()> {
+    // Two windows can get here at the same time.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _writing = WRITING.lock();
+    // Does not follow links: a broken link is also something the user made.
+    if fs::symlink_metadata(dir).is_ok() {
+        return Ok(());
+    }
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return Err(io::ErrorKind::InvalidInput.into());
+    };
+    fs::create_dir_all(parent)?;
+    let mut new = OsString::from(".");
+    new.push(name);
+    new.push(format!(".{}.new", process::id()));
+    let new = parent.join(new);
+    // Filled under another name, so a crash cannot leave half a menu.
+    let result = fill(&new).and_then(|()| fs::rename(&new, dir));
+    if result.is_err() {
+        let _ = fs::remove_dir_all(&new);
+        // Another usrfm was faster.
+        if dir.is_dir() {
+            return Ok(());
+        }
+    }
+    result
+}
+
+fn fill(dir: &Path) -> io::Result<()> {
+    fs::create_dir_all(dir)?;
+    for (name, text) in STANDARD {
+        let mut file = fs::File::create(dir.join(name))?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
+    Ok(())
+}
+
+fn read(dir: &Path) -> io::Result<Vec<Node>> {
+    let mut reader = Reader {
+        left: MAX_ENTRIES,
+        open: Vec::new(),
+    };
+    let mut nodes = reader.read(dir)?;
+    if reader.left == 0 {
+        nodes.push(Node::Broken(format!(
+            "Only the first {MAX_ENTRIES} entries are shown"
+        )));
+    }
+    Ok(nodes)
+}
+
+struct Reader {
+    /// How many more entries fit.
+    left: usize,
+    /// The folders around the current one, with links resolved.
+    open: Vec<PathBuf>,
+}
+
+impl Reader {
+    fn read(&mut self, dir: &Path) -> io::Result<Vec<Node>> {
+        let real = dir.canonicalize()?;
+        if self.open.contains(&real) || self.open.len() > MAX_DEPTH {
+            return Ok(Vec::new());
+        }
+        let mut files: Vec<_> = fs::read_dir(dir)?
+            .filter_map(|file| Some(file.ok()?.file_name()))
+            .map(|name| (name.to_string_lossy().into_owned(), name))
+            .filter(|(name, _)| !name.starts_with('.'))
+            .collect();
+        files.sort_by_cached_key(|(name, _)| sort_key(name));
+
+        self.open.push(real);
+        let mut nodes = Vec::new();
+        for (name, file) in files {
+            if self.left == 0 {
+                break;
+            }
+            if let Some(node) = self.node(&name, dir.join(file)) {
+                self.left = self.left.saturating_sub(1);
+                nodes.push(node);
+            }
+        }
+        self.open.pop();
+        Ok(nodes)
+    }
+
+    fn node(&mut self, file: &str, path: PathBuf) -> Option<Node> {
+        let broken = |error: io::Error| Node::Broken(format!("{file}: {error}"));
+        let data = match fs::metadata(&path) {
+            Ok(data) => data,
+            Err(error) => return Some(broken(error)),
+        };
+        if data.is_dir() {
+            return match self.read(&path) {
+                Ok(nodes) if nodes.is_empty() => None,
+                Ok(nodes) => Some(Node::Folder {
+                    name: shown_name(file).into(),
+                    nodes,
+                }),
+                Err(error) => Some(broken(error)),
+            };
+        }
+        if !data.is_file() || is_hidden(&data) {
+            return None;
+        }
+        if has_extension(file, &["toml"]) {
+            if data.len() > MAX_FILE {
+                return Some(Node::Broken(format!("{file}: the file is too large")));
+            }
+            return Some(match fs::read_to_string(&path) {
+                Ok(text) => parse(file, &text),
+                Err(error) => broken(error),
+            });
+        }
+        is_executable(file, &data).then(|| {
+            Node::Entry(Entry {
+                name: script_name(file).into(),
+                icon: None,
+                run: Run::Script(path),
+                show_for: ShowFor::Any,
+                extensions: Vec::new(),
+            })
+        })
+    }
+}
+
+#[cfg(unix)]
+fn is_executable(_: &str, data: &fs::Metadata) -> bool {
+    std::os::unix::fs::PermissionsExt::mode(&data.permissions()) & 0o111 != 0
+}
+
+#[cfg(windows)]
+fn is_executable(file: &str, _: &fs::Metadata) -> bool {
+    has_extension(file, &["bat", "cmd", "exe", "ps1"])
+}
+
+#[cfg(unix)]
+fn is_hidden(_: &fs::Metadata) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn is_hidden(data: &fs::Metadata) -> bool {
+    const HIDDEN: u32 = 0x2;
+    std::os::windows::fs::MetadataExt::file_attributes(data) & HIDDEN != 0
+}
+
+/// `file` is the file name.
+fn parse(file: &str, text: &str) -> Node {
+    match parse_entry(file, text) {
+        Ok(entry) => Node::Entry(entry),
+        Err(error) => Node::Broken(format!("{file}: {error}")),
+    }
+}
+
+fn parse_entry(file: &str, text: &str) -> Result<Entry, String> {
+    let entry: EntryFile =
+        toml_edit::de::from_str(text).map_err(|error| error.message().to_string())?;
+    let run = match (entry.command, entry.action) {
+        (Some(command), None) => {
+            check_command(&command)?;
+            Run::Command(command)
+        }
+        (None, Some(action)) => Run::BuiltIn(
+            BuiltIn::from_name(&action).ok_or_else(|| format!("unknown action “{action}”"))?,
+        ),
+        (Some(_), Some(_)) => return Err("has both a command and an action".into()),
+        (None, None) => return Err("has no command and no action".into()),
+    };
+    let find_icon = |name: String| {
+        let icon = Icon::ALL.iter().copied().find(|icon| icon.name() == name);
+        icon.ok_or_else(|| format!("unknown icon “{name}”"))
+    };
+    let own_name = entry.name.filter(|name| !name.trim().is_empty());
+    let default_name = shown_name(&file[..file.len() - ".toml".len()]);
+    Ok(Entry {
+        name: own_name.unwrap_or_else(|| default_name.into()),
+        icon: entry.icon.map(find_icon).transpose()?,
+        run,
+        show_for: entry.show_for,
+        extensions: entry
+            .extensions
+            .iter()
+            .map(|extension| extension.trim_start_matches('.').to_lowercase())
+            .collect(),
+    })
+}
+
+fn check_command(command: &[String]) -> Result<(), String> {
+    match command.first().map(String::as_str) {
+        None | Some("") => return Err("the command is empty".into()),
+        Some("{paths}") => return Err("the command starts with {paths}, not a program".into()),
+        Some(_) => {}
+    }
+    match command
+        .iter()
+        .find(|arg| arg.contains("{paths}") && *arg != "{paths}")
+    {
+        Some(arg) => Err(format!(
+            "{{paths}} must be an argument of its own, not “{arg}”"
+        )),
+        None => Ok(()),
+    }
+}
+
+fn has_extension(file: &str, extensions: &[&str]) -> bool {
+    file.rsplit_once('.').is_some_and(|(_, extension)| {
+        extensions
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
+    })
+}
+
+/// Splits `10-Name` and `10 Name`.
+fn split_number(name: &str) -> Option<(&str, &str)> {
+    let digits = name.bytes().take_while(u8::is_ascii_digit).count();
+    let (number, rest) = name.split_at(digits);
+    let rest = rest.strip_prefix(['-', ' '])?.trim_start();
+    (digits > 0 && !rest.is_empty()).then_some((number, rest))
+}
+
+fn shown_name(name: &str) -> &str {
+    split_number(name).map_or(name, |(_, rest)| rest)
+}
+
+fn script_name(file: &str) -> &str {
+    let known = ["sh", "bash", "fish", "py", "bat", "cmd", "exe", "ps1"];
+    let name = match file.rsplit_once('.') {
+        Some((name, _)) if !name.is_empty() && has_extension(file, &known) => name,
+        _ => file,
+    };
+    shown_name(name)
+}
+
+/// By number, so 5 comes before 10. Names without a number come last.
+fn sort_key(name: &str) -> (Reverse<bool>, u64, String, String) {
+    let number = split_number(name).map(|(number, _)| number.parse().unwrap_or(u64::MAX));
+    (
+        Reverse(number.is_some()),
+        number.unwrap_or(0),
+        name.to_lowercase(),
+        name.into(),
+    )
+}
+
+// Showing
+
+/// What was right-clicked.
+struct Target {
+    paths: Rc<[PathBuf]>,
+    dir: Rc<Path>,
+    empty: bool,
+    /// Files, folders. Only looked up if an entry asks for it.
+    kinds: OnceCell<(bool, bool)>,
+}
+
+impl Target {
+    fn kinds(&self) -> (bool, bool) {
+        *self.kinds.get_or_init(|| {
+            if self.empty {
+                return (false, true);
+            }
+            let folders = self.paths.iter().filter(|path| path.is_dir()).count();
+            (folders < self.paths.len(), folders > 0)
+        })
+    }
+
+    fn fits(&self, entry: &Entry) -> bool {
+        let kind = match entry.show_for {
+            ShowFor::Any => true,
+            ShowFor::Selection => !self.empty,
+            ShowFor::Empty => self.empty,
+            ShowFor::Files => self.kinds() == (true, false),
+            ShowFor::Folders => self.kinds() == (false, true),
+        };
+        let matches = |path: &PathBuf| {
+            let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+            extension.is_some_and(|extension| entry.extensions.contains(&extension))
+        };
+        kind && (entry.extensions.is_empty()
+            || (self.kinds() == (true, false) && self.paths.iter().all(matches)))
+    }
+}
+
+type OnBuiltIn = Rc<dyn Fn(BuiltIn, &mut Window, &mut App)>;
+type OnError = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+/// The entries that fit the selection. Nothing selected means the open folder `dir`.
+pub fn items(
+    nodes: &[Node],
+    paths: &[PathBuf],
+    dir: &Path,
+    state: &State,
+    on_built_in: OnBuiltIn,
+    on_error: OnError,
+) -> Vec<Item> {
+    let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.into());
+    let dir = absolute(dir);
+    let empty = paths.is_empty();
+    let paths = if empty {
+        vec![dir.clone()]
+    } else {
+        paths.iter().map(|path| absolute(path)).collect()
+    };
+    let target = Target {
+        paths: paths.into(),
+        dir: dir.into(),
+        empty,
+        kinds: OnceCell::new(),
+    };
+    build(nodes, &target, state, &on_built_in, &on_error)
+}
+
+fn build(
+    nodes: &[Node],
+    target: &Target,
+    state: &State,
+    on_built_in: &OnBuiltIn,
+    on_error: &OnError,
+) -> Vec<Item> {
+    let item = |node: &Node| match node {
+        Node::Broken(text) => Some(Item::action(text.clone(), |_, _| {}).enabled(false)),
+        Node::Folder { name, nodes } => {
+            let items = build(nodes, target, state, on_built_in, on_error);
+            (!items.is_empty()).then(|| Item::submenu(name.clone(), items))
+        }
+        Node::Entry(entry) if !target.fits(entry) => None,
+        Node::Entry(entry) => Some(match &entry.run {
+            Run::BuiltIn(BuiltIn::Separator) => Item::Separator,
+            Run::BuiltIn(action) => built_in(*action, entry, state, on_built_in.clone()),
+            Run::Command(_) | Run::Script(_) => program(entry, target, on_error.clone()),
+        }),
+    };
+    menu::tidy(nodes.iter().filter_map(item).collect())
+}
+
+fn built_in(action: BuiltIn, entry: &Entry, state: &State, on_built_in: OnBuiltIn) -> Item {
+    let item = Item::action(entry.name.clone(), move |window, cx| {
+        on_built_in(action, window, cx);
+    })
+    .icon(entry.icon)
+    .checked(action == BuiltIn::ToggleHidden && state.hidden_shown);
+    match state.keys.iter().find(|(known, _)| *known == action) {
+        Some((_, keys)) => item.keys(keys.clone()),
+        None => item,
+    }
+}
+
+fn program(entry: &Entry, target: &Target, on_error: OnError) -> Item {
+    let run = entry.run.clone();
+    let paths = target.paths.clone();
+    let dir = target.dir.clone();
+    Item::action(entry.name.clone(), move |window, cx| {
+        let call = match &run {
+            Run::Command(command) => fill_in(command, &paths, &dir),
+            Run::Script(script) => script_call(script, &paths),
+            Run::BuiltIn(_) => return,
+        };
+        let Some((program, args)) = call.split_first() else {
+            return;
+        };
+        if let Err(error) = launch::spawn(program, args, &dir) {
+            let program = program.display();
+            on_error(format!("Cannot start {program}: {error}"), window, cx);
+        }
+    })
+    .icon(entry.icon)
+}
+
+fn script_call(script: &Path, paths: &[PathBuf]) -> Vec<OsString> {
+    let is_powershell = script
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("ps1"));
+    let mut call: Vec<OsString> = Vec::new();
+    if cfg!(windows) && is_powershell {
+        call.extend(["powershell".into(), "-File".into()]);
+    }
+    call.push(script.into());
+    call.extend(paths.iter().map(OsString::from));
+    call
+}
+
+/// Replaces the placeholders. No shell sees the result, so any file name is safe.
+fn fill_in(command: &[String], paths: &[PathBuf], dir: &Path) -> Vec<OsString> {
+    let first = paths.first().map_or(dir, PathBuf::as_path);
+    let mut call = Vec::new();
+    for arg in command {
+        if arg == "{paths}" {
+            call.extend(paths.iter().map(OsString::from));
+        } else {
+            call.push(fill_in_one(arg, first.as_os_str(), dir.as_os_str()));
+        }
+    }
+    call
+}
+
+fn fill_in_one(mut arg: &str, path: &OsStr, dir: &OsStr) -> OsString {
+    let mut full = OsString::new();
+    // In one pass, since a path can hold the text of a placeholder.
+    while let Some(start) = arg.find('{') {
+        full.push(&arg[..start]);
+        arg = &arg[start..];
+        if let Some(rest) = arg.strip_prefix("{path}") {
+            full.push(path);
+            arg = rest;
+        } else if let Some(rest) = arg.strip_prefix("{dir}") {
+            full.push(dir);
+            arg = rest;
+        } else {
+            full.push("{");
+            arg = &arg[1..];
+        }
+    }
+    full.push(arg);
+    full
+}
+
+// Copying
+
+/// The way from the folder `base` to `path`. Both must be absolute. Stays absolute if there
+/// is none, like between two Windows drives.
+pub fn relative_path(path: &Path, base: &Path) -> PathBuf {
+    let shared = path
+        .components()
+        .zip(base.components())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let up = base.components().skip(shared);
+    // It is unknown where `..` in the base leads without asking the disk.
+    if shared == 0 || up.clone().any(|part| part == Component::ParentDir) {
+        return path.into();
+    }
+    let relative: PathBuf = up
+        .map(|_| Component::ParentDir)
+        .chain(path.components().skip(shared))
+        .collect();
+    if relative.as_os_str().is_empty() {
+        ".".into()
+    } else {
+        relative
+    }
+}
+
+/// One path per line.
+pub fn copy_text<P: AsRef<Path>>(paths: impl IntoIterator<Item = P>) -> String {
+    let lines: Vec<_> = paths
+        .into_iter()
+        .map(|path| path.as_ref().to_string_lossy().into_owned())
+        .collect();
+    lines.join("\n")
+}
+
+#[cfg(test)]
+#[path = "custom_menu_tests.rs"]
+mod tests;

@@ -4,42 +4,34 @@
 //! The window: toolbar, sidebar, and the open page.
 
 use std::cell::Cell;
-use std::ops::Range;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, Div, FocusHandle, KeyBinding, MouseButton,
-    MouseMoveEvent, NavigationDirection, Pixels, ScrollStrategy, SharedString, Stateful,
-    UniformListScrollHandle, Window, actions, div, prelude::*, px, relative, uniform_list,
+    Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
+    MouseMoveEvent, NavigationDirection, Pixels, ScrollStrategy, Subscription,
+    UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
-use crate::format;
-use crate::icon::{Icon, IconSet, Pack, bundled};
+use crate::actions::*;
+use crate::custom_menu::Node;
+use crate::folder_size::folder_size;
+use crate::frame::{frame, rounding};
+use crate::icon::{IconSet, Pack, bundled};
+use crate::input::{Input, InputEvent};
 use crate::listing::{self, Entry};
+use crate::menu::Menu;
 use crate::paths::Paths;
 use crate::places::{Disk, Place, disks, user_folders};
-use crate::settings::{self, Settings};
+use crate::settings::{self, Settings, StartPage, View};
 use crate::settings_page::Slider;
 use crate::state::State;
-use crate::theme::Theme;
-
-actions!(
-    usrfm,
-    [
-        GoBack,
-        GoForward,
-        GoUp,
-        Refresh,
-        SelectNext,
-        SelectPrevious,
-        SelectFirst,
-        SelectLast,
-        Open,
-        ToggleHidden,
-        OpenSettings
-    ]
-);
+use crate::theme::{self, SANS, Theme};
+use crate::thumbs::Thumbs;
 
 pub fn keys() -> Vec<KeyBinding> {
     vec![
@@ -48,10 +40,26 @@ pub fn keys() -> Vec<KeyBinding> {
         KeyBinding::new("alt-up", GoUp, None),
         KeyBinding::new("backspace", GoUp, None),
         KeyBinding::new("f5", Refresh, None),
-        KeyBinding::new("down", SelectNext, None),
-        KeyBinding::new("up", SelectPrevious, None),
-        KeyBinding::new("home", SelectFirst, None),
+        KeyBinding::new("down", SelectDown, None),
+        KeyBinding::new("up", SelectUp, None),
+        KeyBinding::new("left", SelectLeft, None),
+        KeyBinding::new("right", SelectRight, None),
+        KeyBinding::new("shift-down", ExtendDown, None),
+        KeyBinding::new("shift-up", ExtendUp, None),
+        KeyBinding::new("ctrl-a", SelectAll, None),
+        KeyBinding::new("ctrl-l", EditAddress, None),
+        KeyBinding::new("shift-f10", ShowMenu, None),
+        KeyBinding::new("ctrl-4", ShowGallery, None),
+        KeyBinding::new("ctrl-3", ShowGrid, None),
+        KeyBinding::new("ctrl-2", ShowList, None),
+        KeyBinding::new("ctrl-1", ShowDetails, None),
+        KeyBinding::new("escape", SelectNone, None),
+        KeyBinding::new("shift-right", ExtendRight, None),
+        KeyBinding::new("shift-left", ExtendLeft, None),
+        KeyBinding::new("shift-end", ExtendLast, None),
+        KeyBinding::new("shift-home", ExtendFirst, None),
         KeyBinding::new("end", SelectLast, None),
+        KeyBinding::new("home", SelectFirst, None),
         KeyBinding::new("enter", Open, None),
         KeyBinding::new("ctrl-h", ToggleHidden, None),
         KeyBinding::new(
@@ -67,7 +75,9 @@ pub fn keys() -> Vec<KeyBinding> {
 }
 
 const RECENT_SHOWN: usize = 6;
-const CRUMBS_SHOWN: usize = 5;
+/// More rows than any folder has.
+const FAR_UP: isize = isize::MIN / 2;
+const FAR_DOWN: isize = isize::MAX / 2;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Page {
@@ -83,34 +93,63 @@ pub struct Explorer {
     /// Everything in the folder; `shown` holds the indexes that are listed.
     entries: Vec<Entry>,
     shown: Vec<usize>,
-    /// Index into `shown`.
-    selected: Option<usize>,
+    /// Indexes into `shown`.
+    selected: BTreeSet<usize>,
+    /// Where the keyboard is, and where a selection with Shift starts.
+    cursor: Option<usize>,
+    anchor: usize,
+    press: Option<Press>,
+    /// Selected once the folder is read.
+    select_path: Option<PathBuf>,
     loading: bool,
     /// Counts up with every read, so a slow old one cannot replace a newer one.
     read: usize,
     error: Option<String>,
     folders: Vec<Place>,
     disks: Vec<Disk>,
+    /// Number of visible entries in the user folders.
+    counts: HashMap<PathBuf, usize>,
+    /// Content of folders, when the settings ask for it.
+    sizes: HashMap<PathBuf, u64>,
+    stop_sizes: Arc<AtomicBool>,
+    thumbs: Option<Thumbs>,
+    pictures: Pictures,
+    /// First entry in the strip of the gallery.
+    strip: usize,
+    list_width: Pixels,
+    resizing: Option<Resize>,
+    /// Open while the path is edited.
+    address: Option<(Entity<Input>, Subscription)>,
+    menu: Option<(Entity<Menu>, Subscription)>,
+    menu_nodes: Vec<Node>,
+    /// The path was just copied.
+    copied: bool,
     recent: Vec<PathBuf>,
     state: Option<State>,
     pub paths: Option<Paths>,
+    /// What the window shows. Differs from `saved` while the settings page has changes.
     pub settings: Settings,
+    /// What the settings file holds.
+    saved: Settings,
     /// Set while the settings file cannot be read or written.
     pub settings_error: Option<String>,
+    problem: Option<String>,
     pub packs: Vec<Pack>,
-    pub icons: IconSet,
+    pub icons: Rc<IconSet>,
     pub menu_open: bool,
     /// The click that closes the menu can also hit the button that opens it.
     pub menu_just_closed: bool,
     pub dragging: Option<Slider>,
     pub slider_bounds: [Rc<Cell<Bounds<Pixels>>>; 3],
+    /// The title bar was pressed; moving the mouse now moves the window.
+    moving: bool,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
 }
 
 impl Explorer {
     pub fn new(
-        start: Page,
+        start: Option<Page>,
         paths: Option<Paths>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -120,6 +159,7 @@ impl Explorer {
             Some(Err(error)) => (Settings::default(), Some(error)),
             None => (Settings::default(), None),
         };
+        theme::choose(&settings.appearance);
         let packs = bundled();
         let mut explorer = Self {
             page: Page::Computer,
@@ -127,28 +167,50 @@ impl Explorer {
             forward: Vec::new(),
             entries: Vec::new(),
             shown: Vec::new(),
-            selected: None,
+            selected: BTreeSet::new(),
+            cursor: None,
+            anchor: 0,
+            press: None,
+            select_path: None,
             loading: false,
             read: 0,
             error: None,
             folders: user_folders(),
             disks: Vec::new(),
+            counts: HashMap::new(),
+            sizes: HashMap::new(),
+            stop_sizes: Arc::default(),
+            thumbs: None,
+            pictures: Pictures::default(),
+            strip: 0,
+            list_width: px(900.),
+            resizing: None,
+            address: None,
+            menu: None,
+            menu_nodes: Vec::new(),
+            copied: false,
             recent: Vec::new(),
             state: None,
-            icons: IconSet::new(&packs, &settings.icons),
+            icons: Rc::new(IconSet::new(&packs, &settings.icons)),
             packs,
             paths,
+            saved: settings.clone(),
             settings,
             settings_error,
+            problem: None,
             menu_open: false,
             menu_just_closed: false,
             dragging: None,
             slider_bounds: Default::default(),
+            moving: false,
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
         };
         explorer.load_recent();
-        explorer.load_disks(cx);
+        explorer.load_places(cx);
+        explorer.open_thumbs(cx);
+        explorer.load_menu(cx);
+        let start = start.unwrap_or_else(|| explorer.start_page());
         explorer.show(start, cx);
         window.focus(&explorer.focus, cx);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
@@ -157,11 +219,22 @@ impl Explorer {
         cx.observe_window_activation(window, |this, window, cx| {
             if window.is_window_active() {
                 this.reload_settings(cx);
-                this.load_disks(cx);
+                this.load_places(cx);
+                this.load_menu(cx);
             }
         })
         .detach();
         explorer
+    }
+
+    fn start_page(&self) -> Page {
+        let start = &self.settings.start;
+        let folder = match start.page {
+            StartPage::MyPc => None,
+            StartPage::LastFolder => self.recent.first(),
+            StartPage::Folder => start.folder.as_ref(),
+        };
+        folder.map_or(Page::Computer, |path| Page::Folder(path.clone()))
     }
 
     // Navigation
@@ -179,7 +252,11 @@ impl Explorer {
         self.page = page;
         self.entries.clear();
         self.shown.clear();
-        self.selected = None;
+        self.selected.clear();
+        self.cursor = None;
+        self.press = None;
+        self.strip = 0;
+        self.address = None;
         self.error = None;
         self.menu_open = false;
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
@@ -189,6 +266,9 @@ impl Explorer {
 
     fn read_folder(&mut self, cx: &mut Context<Self>) {
         self.read += 1;
+        self.forget_pictures();
+        self.stop_sizes
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let Page::Folder(dir) = self.page.clone() else {
             self.loading = false;
             return;
@@ -206,7 +286,12 @@ impl Explorer {
                     return;
                 }
                 this.loading = false;
-                let selected = this.selected_entry().map(|entry| entry.path.clone());
+                // The indexes belong to the old entries, so look the paths up again.
+                let selected = this.selected_paths();
+                let selected: std::collections::HashSet<_> = selected
+                    .into_iter()
+                    .chain(this.select_path.take())
+                    .collect();
                 match result {
                     Ok(entries) => {
                         this.entries = entries;
@@ -218,29 +303,22 @@ impl Explorer {
                         this.error = Some(format!("Cannot open this folder: {error}"));
                     }
                 }
-                this.filter(selected.as_deref());
+                this.selected.clear();
+                this.filter();
+                let is_selected =
+                    |ix: &usize| selected.contains(&this.entries[this.shown[*ix]].path);
+                this.selected = (0..this.shown.len()).filter(is_selected).collect();
+                this.cursor = this.selected.first().copied();
+                this.anchor = this.cursor.unwrap_or(0);
+                if let Some(ix) = this.cursor.filter(|_| this.selected.len() == 1) {
+                    this.select_only(ix, cx);
+                }
+                this.add_up_folders(cx);
                 cx.notify();
             })
             .ok();
         })
         .detach();
-    }
-
-    /// Applies the hidden files setting and keeps `selected` if it is still listed.
-    fn filter(&mut self, selected: Option<&Path>) {
-        let hidden = self.settings.show_hidden;
-        self.shown = (0..self.entries.len())
-            .filter(|&ix| hidden || !self.entries[ix].is_hidden)
-            .collect();
-        self.selected = selected.and_then(|path| {
-            self.shown
-                .iter()
-                .position(|&ix| self.entries[ix].path == path)
-        });
-    }
-
-    fn selected_entry(&self) -> Option<&Entry> {
-        self.entries.get(*self.shown.get(self.selected?)?)
     }
 
     fn go_back(&mut self, _: &GoBack, _: &mut Window, cx: &mut Context<Self>) {
@@ -275,52 +353,175 @@ impl Explorer {
 
     fn refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
         self.folders = user_folders();
-        self.load_disks(cx);
+        self.load_places(cx);
         self.read_folder(cx);
         cx.notify();
-    }
-
-    fn select(&mut self, ix: usize, cx: &mut Context<Self>) {
-        if self.shown.is_empty() {
-            return;
-        }
-        let ix = ix.min(self.shown.len() - 1);
-        self.selected = Some(ix);
-        self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
-        cx.notify();
-    }
-
-    fn select_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        self.select(self.selected.map_or(0, |ix| ix + 1), cx);
-    }
-
-    fn select_previous(&mut self, _: &SelectPrevious, _: &mut Window, cx: &mut Context<Self>) {
-        self.select(self.selected.map_or(0, |ix| ix.saturating_sub(1)), cx);
-    }
-
-    fn select_first(&mut self, _: &SelectFirst, _: &mut Window, cx: &mut Context<Self>) {
-        self.select(0, cx);
-    }
-
-    fn select_last(&mut self, _: &SelectLast, _: &mut Window, cx: &mut Context<Self>) {
-        self.select(usize::MAX, cx);
     }
 
     fn open_selected(&mut self, _: &Open, _: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.selected_entry() else {
             return;
         };
-        let path = entry.path.clone();
         if entry.is_dir {
-            self.go(Page::Folder(path), cx);
-        } else {
-            cx.open_with_system(&path);
+            return self.go(Page::Folder(entry.path.clone()), cx);
+        }
+        let is_file =
+            |ix: &usize| Some(self.entries.get(*self.shown.get(*ix)?)?).filter(|e| !e.is_dir);
+        let files: Vec<_> = self.selected.iter().filter_map(is_file).collect();
+        for path in files
+            .into_iter()
+            .map(|entry| entry.path.clone())
+            .collect::<Vec<_>>()
+        {
+            self.open_file(&path, cx);
         }
     }
 
+    fn open_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+        let program = extension.and_then(|e| self.settings.open.programs.get(&e).cloned());
+        match program.as_deref() {
+            Some([program, args @ ..]) => {
+                let mut args: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
+                args.push(path.into());
+                let dir = path.parent().unwrap_or(path);
+                if let Err(error) = crate::launch::spawn(program, args, dir) {
+                    self.report(format!("Cannot start {program}: {error}"), cx);
+                }
+            }
+            _ => cx.open_with_system(path),
+        }
+    }
+
+    /// Shows a problem at the bottom of the window for a while.
+    pub fn report(&mut self, problem: String, cx: &mut Context<Self>) {
+        self.problem = Some(problem.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(8)).await;
+            this.update(cx, |this, cx| {
+                if this.problem.as_ref() == Some(&problem) {
+                    this.problem = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    // Address
+
+    /// The path that belongs to the open page.
+    fn address_text(&self) -> Option<PathBuf> {
+        match &self.page {
+            Page::Computer => None,
+            Page::Folder(dir) => Some(dir.clone()),
+            Page::Settings => Some(self.paths.as_ref()?.settings.clone()),
+        }
+    }
+
+    fn copy_address(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.address_text() else {
+            return;
+        };
+        cx.write_to_clipboard(ClipboardItem::new_string(
+            path.to_string_lossy().into_owned(),
+        ));
+        self.copied = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            this.update(cx, |this, cx| {
+                this.copied = false;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn edit_address(&mut self, _: &EditAddress, window: &mut Window, cx: &mut Context<Self>) {
+        if self.address.is_some() {
+            return;
+        }
+        let path = self.address_text().unwrap_or_default();
+        let text = path.to_string_lossy().into_owned();
+        let input = cx.new(|cx| Input::new(text, "Type or paste a path", cx));
+        let events = cx.subscribe_in(&input, window, |this, _, event, window, cx| match event {
+            InputEvent::Submit => this.submit_address(window, cx),
+            InputEvent::Cancel => this.close_address(window, cx),
+        });
+        input.update(cx, |input, cx| input.select_all_text(cx));
+        window.focus(&input.focus_handle(cx), cx);
+        self.address = Some((input, events));
+        cx.notify();
+    }
+
+    fn close_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.address = None;
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+
+    fn submit_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((input, _)) = &self.address else {
+            return;
+        };
+        let input = input.clone();
+        let old = self.address_text();
+        let text = input.read(cx).text().to_string();
+        if text.is_empty()
+            || old
+                .as_ref()
+                .is_some_and(|old| old.to_string_lossy() == text)
+        {
+            return self.close_address(window, cx);
+        }
+        let base = match &self.page {
+            Page::Folder(dir) => Some(dir.clone()),
+            _ => std::env::home_dir(),
+        };
+        let path = typed_path(&text, base.as_deref(), std::env::home_dir().as_deref());
+        // A network drive that does not answer must not stop the window.
+        let checked = path.clone();
+        let is_dir =
+            cx.background_spawn(async move { std::fs::metadata(checked).map(|m| m.is_dir()) });
+        cx.spawn_in(window, async move |this, cx| {
+            let is_dir = is_dir.await;
+            this.update_in(cx, |this, window, cx| {
+                // Closed or opened again in the meantime.
+                if this.address.as_ref().is_none_or(|(open, _)| *open != input) {
+                    return;
+                }
+                let page = match (is_dir, path.parent()) {
+                    (Ok(true), _) => Page::Folder(path),
+                    (Ok(false), Some(parent)) => {
+                        this.select_path = Some(path.clone());
+                        Page::Folder(parent.to_path_buf())
+                    }
+                    _ => return input.update(cx, |input, cx| input.set_error(true, cx)),
+                };
+                this.close_address(window, cx);
+                if this.page == page {
+                    this.read_folder(cx);
+                }
+                this.go(page, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn toggle_hidden(&mut self, _: &ToggleHidden, _: &mut Window, cx: &mut Context<Self>) {
-        self.change(|settings| settings.show_hidden = !settings.show_hidden, cx);
-        self.save_settings(cx);
+        let show = !self.settings.show_hidden;
+        self.change_now(|settings| settings.show_hidden = show, cx);
+    }
+
+    fn go_to_my_pc(&mut self, _: &GoToMyPc, _: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Computer, cx);
     }
 
     fn open_settings(&mut self, _: &OpenSettings, _: &mut Window, cx: &mut Context<Self>) {
@@ -329,13 +530,82 @@ impl Explorer {
 
     // Data
 
-    fn load_disks(&mut self, cx: &mut Context<Self>) {
-        let disks = cx.background_spawn(async { disks() });
+    fn open_thumbs(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = self.paths.as_ref().map(|paths| paths.cache.clone()) else {
+            return;
+        };
+        let opened = cx.background_spawn(async move { Thumbs::open(&dir) });
         cx.spawn(async move |this, cx| {
-            let disks = disks.await;
+            let opened = opened.await;
             this.update(cx, |this, cx| {
-                if this.disks != disks {
+                match opened {
+                    Ok(thumbs) => this.thumbs = Some(thumbs),
+                    Err(error) => eprintln!("usrfm: no previews: {error}"),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// One folder after the other, so the disk stays usable. Leaving the folder stops it.
+    fn add_up_folders(&mut self, cx: &mut Context<Self>) {
+        self.stop_sizes
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        if !self.settings.folder_sizes {
+            return;
+        }
+        let stop = Arc::<AtomicBool>::default();
+        self.stop_sizes = stop.clone();
+        let is_folder = |ix: &&usize| self.entries[**ix].is_dir;
+        let folders = self.shown.iter().filter(is_folder);
+        let folders: Vec<_> = folders.map(|&ix| self.entries[ix].path.clone()).collect();
+        cx.spawn(async move |this, cx| {
+            for path in folders {
+                let (dir, stopped) = (path.clone(), stop.clone());
+                let size = cx.background_spawn(async move {
+                    // A link counts with the folder it points to.
+                    let dir = dir.canonicalize().unwrap_or(dir);
+                    folder_size(&dir, &stopped)
+                });
+                let Some(size) = size.await else { return };
+                let shown = this.update(cx, |this, cx| {
+                    this.sizes.insert(path, size);
+                    cx.notify();
+                });
+                if shown.is_err() {
+                    return;
+                }
+            }
+            this.update(cx, |this, cx| {
+                if this.settings.columns.sort == settings::Column::Size {
+                    this.filter();
+                    cx.notify();
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn load_places(&mut self, cx: &mut Context<Self>) {
+        let folders: Vec<_> = self
+            .folders
+            .iter()
+            .map(|place| place.path.clone())
+            .collect();
+        let loaded = cx.background_spawn(async move {
+            let count = |path: PathBuf| Some((listing::count(&path)?, path));
+            let counts = folders.into_iter().filter_map(count);
+            (disks(), counts.map(|(count, path)| (path, count)).collect())
+        });
+        cx.spawn(async move |this, cx| {
+            let (disks, counts) = loaded.await;
+            this.update(cx, |this, cx| {
+                if this.disks != disks || this.counts != counts {
                     this.disks = disks;
+                    this.counts = counts;
                     cx.notify();
                 }
             })
@@ -386,6 +656,26 @@ impl Explorer {
         cx.notify();
     }
 
+    pub fn has_unsaved_settings(&self) -> bool {
+        self.settings != self.saved
+    }
+
+    pub fn discard_settings(&mut self, cx: &mut Context<Self>) {
+        self.apply_settings(self.saved.clone(), cx);
+    }
+
+    /// Changes and saves at once, without saving other changes of the settings page.
+    pub fn change_now(&mut self, change: impl Fn(&mut Settings), cx: &mut Context<Self>) {
+        self.change_layout(change, cx);
+        self.write_settings(self.saved.clone(), cx);
+    }
+
+    /// Like `change_now`, but without writing the file: for every step while something is dragged.
+    fn change_layout(&mut self, change: impl Fn(&mut Settings), cx: &mut Context<Self>) {
+        self.change(&change, cx);
+        change(&mut self.saved);
+    }
+
     /// Changes settings in the window. Call `save_settings` to keep them.
     pub fn change(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
         let mut settings = self.settings.clone();
@@ -396,11 +686,21 @@ impl Explorer {
     fn apply_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
         let old = std::mem::replace(&mut self.settings, settings);
         if old.icons != self.settings.icons {
-            self.icons = IconSet::new(&self.packs, &self.settings.icons);
+            self.icons = Rc::new(IconSet::new(&self.packs, &self.settings.icons));
         }
-        if old.show_hidden != self.settings.show_hidden {
-            let selected = self.selected_entry().map(|entry| entry.path.clone());
-            self.filter(selected.as_deref());
+        if old.appearance != self.settings.appearance {
+            theme::choose(&self.settings.appearance);
+        }
+        if old.show_hidden != self.settings.show_hidden
+            || (old.columns.sort, old.columns.descending)
+                != (self.settings.columns.sort, self.settings.columns.descending)
+        {
+            self.filter();
+        }
+        if old.folder_sizes != self.settings.folder_sizes
+            || old.show_hidden != self.settings.show_hidden
+        {
+            self.add_up_folders(cx);
         }
         if old.recent != self.settings.recent {
             self.load_recent();
@@ -409,12 +709,26 @@ impl Explorer {
     }
 
     pub fn save_settings(&mut self, cx: &mut Context<Self>) {
+        self.write_settings(self.settings.clone(), cx);
+    }
+
+    fn write_settings(&mut self, settings: Settings, cx: &mut Context<Self>) {
         let Some(paths) = &self.paths else { return };
         // `save` refuses to touch a file it cannot parse, so a typo never costs the whole file.
-        self.settings_error = settings::save(&paths.settings, &self.settings)
-            .err()
-            .map(|error| error.to_string());
+        match settings::save(&paths.settings, &settings) {
+            Ok(()) => {
+                self.settings_error = None;
+                self.saved = settings;
+            }
+            Err(error) => self.settings_error = Some(error.to_string()),
+        }
         cx.notify();
+    }
+
+    fn end_resize(&mut self, cx: &mut Context<Self>) {
+        if self.resizing.take().is_some() {
+            self.write_settings(self.saved.clone(), cx);
+        }
     }
 
     fn reload_settings(&mut self, cx: &mut Context<Self>) {
@@ -422,473 +736,89 @@ impl Explorer {
         match settings::load(&paths.settings) {
             Ok(settings) => {
                 self.settings_error = None;
-                self.apply_settings(settings, cx);
+                // Changes that are not saved yet win over the file.
+                if !self.has_unsaved_settings() {
+                    self.apply_settings(settings.clone(), cx);
+                }
+                self.saved = settings;
             }
             Err(error) => self.settings_error = Some(error),
         }
         cx.notify();
     }
-
-    // Drawing
-
-    fn toolbar_button(
-        &self,
-        id: &'static str,
-        icon: Icon,
-        enabled: bool,
-        theme: Theme,
-    ) -> Stateful<Div> {
-        let color = if enabled { theme.text } else { theme.track };
-        div()
-            .id(id)
-            .debug_selector(|| id.into())
-            .size(px(32.))
-            .flex()
-            .flex_none()
-            .items_center()
-            .justify_center()
-            .rounded(px(6.))
-            .when(enabled, |button| {
-                button
-                    .cursor_pointer()
-                    .hover(|button| button.bg(theme.hover))
-            })
-            .child(self.icons.draw(icon, 18., color))
-    }
-
-    fn toolbar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let hidden = self.settings.show_hidden;
-        let eye = if hidden { Icon::Visible } else { Icon::Hidden };
-        div()
-            .h(px(48.))
-            .flex_none()
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(2.))
-            .border_b_1()
-            .border_color(theme.border)
-            .child(
-                self.toolbar_button("back", Icon::Back, !self.back.is_empty(), theme)
-                    .on_click(cx.listener(|this, _, window, cx| this.go_back(&GoBack, window, cx))),
-            )
-            .child(
-                self.toolbar_button("forward", Icon::Forward, !self.forward.is_empty(), theme)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.go_forward(&GoForward, window, cx);
-                    })),
-            )
-            .child(
-                self.toolbar_button("up", Icon::Up, self.parent().is_some(), theme)
-                    .on_click(cx.listener(|this, _, window, cx| this.go_up(&GoUp, window, cx))),
-            )
-            .child(self.path_bar(theme, cx))
-            .child(
-                self.toolbar_button("hidden", eye, true, theme)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.toggle_hidden(&ToggleHidden, window, cx);
-                    })),
-            )
-            .child(
-                self.toolbar_button("refresh", Icon::Refresh, true, theme)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.refresh(&Refresh, window, cx);
-                    })),
-            )
-            .child(
-                self.toolbar_button("settings", Icon::Settings, true, theme)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_settings(&OpenSettings, window, cx);
-                    })),
-            )
-    }
-
-    fn path_bar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let (icon, crumbs) = match &self.page {
-            Page::Computer => (Icon::Computer, vec![("My PC".into(), Page::Computer)]),
-            Page::Settings => (Icon::Settings, vec![("Settings".into(), Page::Settings)]),
-            Page::Folder(dir) => (Icon::Folder, crumbs(dir, std::env::home_dir().as_deref())),
-        };
-        let skipped = crumbs.len().saturating_sub(CRUMBS_SHOWN);
-        let last = crumbs.len() - 1;
-        let mut bar = div()
-            .mx(px(6.))
-            .px(px(8.))
-            .h(px(32.))
-            .flex_1()
-            .min_w_0()
-            .overflow_hidden()
-            .flex()
-            .items_center()
-            .rounded(px(6.))
-            .bg(theme.sidebar)
-            .child(self.icons.draw(icon, 16., theme.muted).mr(px(4.)));
-        if skipped > 0 {
-            bar = bar.child(div().px(px(4.)).text_color(theme.muted).child("…"));
-        }
-        for (ix, (name, page)) in crumbs.into_iter().enumerate().skip(skipped) {
-            if ix > 0 {
-                bar = bar.child(self.icons.draw(Icon::Chevron, 12., theme.muted));
-            }
-            bar = bar.child(
-                div()
-                    .id(("crumb", ix))
-                    .px(px(6.))
-                    .py(px(2.))
-                    .max_w(px(220.))
-                    .rounded(px(4.))
-                    .truncate()
-                    .text_color(if ix == last { theme.text } else { theme.muted })
-                    .cursor_pointer()
-                    .hover(|crumb| crumb.bg(theme.hover).text_color(theme.text))
-                    .child(name)
-                    .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx))),
-            );
-        }
-        bar
-    }
-
-    fn sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let heading = |text: &'static str| {
-            div()
-                .px(px(10.))
-                .pt(px(16.))
-                .pb(px(4.))
-                .text_xs()
-                .text_color(theme.muted)
-                .child(text)
-        };
-        let mut bar = div()
-            .id("sidebar")
-            .w(px(216.))
-            .h_full()
-            .flex_none()
-            .p(px(8.))
-            .flex()
-            .flex_col()
-            .overflow_y_scroll()
-            .bg(theme.sidebar)
-            .border_r_1()
-            .border_color(theme.border)
-            .child(self.sidebar_item("My PC".into(), Icon::Computer, Page::Computer, theme, cx))
-            .child(heading("Folders"));
-        for place in &self.folders {
-            let page = Page::Folder(place.path.clone());
-            bar = bar.child(self.sidebar_item(place.name.into(), place.icon, page, theme, cx));
-        }
-        bar = bar.child(heading("Devices"));
-        for disk in &self.disks {
-            let page = Page::Folder(disk.path.clone());
-            bar = bar.child(
-                self.sidebar_item(disk.name.clone().into(), disk_icon(disk), page, theme, cx)
-                    .h(px(42.))
-                    .child(
-                        div()
-                            .absolute()
-                            .left(px(38.))
-                            .right(px(10.))
-                            .bottom(px(6.))
-                            .child(usage_bar(disk, 3., theme)),
-                    ),
-            );
-        }
-        bar
-    }
-
-    fn sidebar_item(
-        &self,
-        name: SharedString,
-        icon: Icon,
-        page: Page,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> Stateful<Div> {
-        let open = self.page == page;
-        let color = if open { theme.accent } else { theme.muted };
-        div()
-            .id(SharedString::from(format!("side {name} {page:?}")))
-            .debug_selector(|| format!("side {name}"))
-            .relative()
-            .h(px(32.))
-            .flex_none()
-            .px(px(10.))
-            .flex()
-            .gap(px(10.))
-            .rounded(px(6.))
-            .cursor_pointer()
-            .map(|item| {
-                if open {
-                    item.bg(theme.selected)
-                } else {
-                    item.hover(|item| item.bg(theme.hover))
-                }
-            })
-            .child(
-                div()
-                    .h_full()
-                    .flex()
-                    .items_center()
-                    .child(self.icons.draw(icon, 18., color)),
-            )
-            .child(
-                div()
-                    .h(px(32.))
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .child(div().w_full().truncate().child(name)),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx)))
-    }
-
-    fn folder_page(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        if let Some(error) = &self.error {
-            return message(error.clone(), theme.danger);
-        }
-        if self.shown.is_empty() {
-            let hidden = self.entries.len();
-            return match (self.loading, hidden) {
-                (true, _) => div().flex_1().into_any_element(),
-                (_, 0) => message("This folder is empty.".into(), theme.muted),
-                (_, n) => message(
-                    format!("Only hidden: {}.", format::count(n, "item", "items")),
-                    theme.muted,
-                ),
-            };
-        }
-        let list = uniform_list(
-            "files",
-            self.shown.len(),
-            cx.processor(move |this, range: Range<usize>, _, cx| {
-                range.map(|ix| this.row(ix, theme, cx)).collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        .flex_1();
-        div()
-            .flex_1()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(
-                columns("Name", "Size", "Modified")
-                    .h(px(32.))
-                    .mx(px(8.))
-                    .px(px(10.))
-                    .text_xs()
-                    .text_color(theme.muted),
-            )
-            .child(list)
-            .into_any_element()
-    }
-
-    fn row(&self, ix: usize, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let entry = &self.entries[self.shown[ix]];
-        let selected = self.selected == Some(ix);
-        let (icon, color) = if entry.is_dir {
-            (Icon::Folder, theme.accent)
-        } else {
-            (Icon::for_file(Path::new(&entry.name)), theme.muted)
-        };
-        let name = div()
-            .flex()
-            .items_center()
-            .gap(px(10.))
-            .child(self.icons.draw(icon, self.icons.size, color))
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .when(entry.is_hidden, |name| name.text_color(theme.muted))
-                    .child(entry.name.to_string_lossy().into_owned()),
-            );
-        // The outer element leaves room beside the rounded highlight.
-        div().w_full().px(px(8.)).child(
-            columns(
-                name,
-                div()
-                    .text_color(theme.muted)
-                    .child(entry.size.map(format::size).unwrap_or_default()),
-                div()
-                    .text_color(theme.muted)
-                    .child(entry.modified.map(format::date).unwrap_or_default()),
-            )
-            .id(ix)
-            .debug_selector(|| format!("row {ix}"))
-            .h(px((self.icons.size + 14.).max(32.)))
-            .px(px(10.))
-            .rounded(px(6.))
-            .map(|row| {
-                if selected {
-                    row.bg(theme.selected)
-                } else {
-                    row.hover(|row| row.bg(theme.hover))
-                }
-            })
-            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                this.select(ix, cx);
-                if event.click_count() == 2 {
-                    this.open_selected(&Open, window, cx);
-                }
-            })),
-        )
-    }
-
-    fn computer_page(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let grid = || div().flex().flex_wrap().gap(px(12.));
-        let mut devices = grid();
-        for disk in &self.disks {
-            devices = devices.child(self.disk_card(disk, theme, cx));
-        }
-        let mut folders = grid();
-        for place in &self.folders {
-            let page = Page::Folder(place.path.clone());
-            folders = folders.child(
-                card(format!("folder {}", place.name), theme)
-                    .w(px(168.))
-                    .h(px(48.))
-                    .items_center()
-                    .child(self.icons.draw(place.icon, 22., theme.accent))
-                    .child(div().min_w_0().truncate().child(place.name))
-                    .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx))),
-            );
-        }
-        let mut recent = div().flex().flex_col();
-        for path in &self.recent {
-            let page = Page::Folder(path.clone());
-            let name = path.file_name().unwrap_or(path.as_os_str());
-            recent = recent.child(
-                div()
-                    .id(SharedString::from(format!("recent {}", path.display())))
-                    .h(px(34.))
-                    .px(px(10.))
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .hover(|row| row.bg(theme.hover))
-                    .child(self.icons.draw(Icon::Folder, 18., theme.accent))
-                    .child(
-                        div()
-                            .flex_none()
-                            .max_w(px(260.))
-                            .truncate()
-                            .child(name.to_string_lossy().into_owned()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(theme.muted)
-                            .child(path.to_string_lossy().into_owned()),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx))),
-            );
-        }
-        page_body("computer")
-            .child(section("Devices and drives", devices))
-            .child(section("Folders", folders))
-            .when(!self.recent.is_empty(), |page| {
-                page.child(section("Recent folders", recent))
-            })
-            .into_any_element()
-    }
-
-    fn disk_card(&self, disk: &Disk, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let page = Page::Folder(disk.path.clone());
-        let free = format!(
-            "{} free of {}",
-            format::size(disk.free),
-            format::size(disk.total)
-        );
-        card(format!("disk {}", disk.path.display()), theme)
-            .w(px(272.))
-            .child(self.icons.draw(disk_icon(disk), 32., theme.text))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .child(div().truncate().child(disk.name.clone()))
-                    .child(usage_bar(disk, 6., theme))
-                    .child(div().text_xs().text_color(theme.muted).child(free))
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted)
-                            .truncate()
-                            .child(disk.path.to_string_lossy().into_owned()),
-                    ),
-            )
-            .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx)))
-    }
-
-    fn status_bar(&self, theme: Theme) -> Option<impl IntoElement + use<>> {
-        let Page::Folder(dir) = &self.page else {
-            return None;
-        };
-        let folders = self
-            .shown
-            .iter()
-            .filter(|&&ix| self.entries[ix].is_dir)
-            .count();
-        let mut left = format!(
-            "{}, {}",
-            format::count(folders, "folder", "folders"),
-            format::count(self.shown.len() - folders, "file", "files"),
-        );
-        let hidden = self.entries.len() - self.shown.len();
-        if hidden > 0 {
-            left += &format!(", {hidden} hidden");
-        }
-        // The disk with the longest matching path is the one that holds the folder.
-        let free = self
-            .disks
-            .iter()
-            .filter(|disk| dir.starts_with(&disk.path))
-            .max_by_key(|disk| disk.path.as_os_str().len())
-            .map(|disk| format!("{} free", format::size(disk.free)));
-        Some(
-            div()
-                .h(px(28.))
-                .flex_none()
-                .px(px(18.))
-                .flex()
-                .items_center()
-                .justify_between()
-                .border_t_1()
-                .border_color(theme.border)
-                .text_xs()
-                .text_color(theme.muted)
-                .child(if self.loading { String::new() } else { left })
-                .children(free),
-        )
-    }
 }
+
+#[path = "computer.rs"]
+mod computer;
+#[path = "explorer_menu.rs"]
+mod explorer_menu;
+#[path = "files.rs"]
+mod files;
+#[path = "view.rs"]
+mod view;
+
+use files::{Pictures, Press, Resize};
 
 impl Render for Explorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window);
+        // Known before the layout, so the grid never jumps from one width to another.
+        let shadow = if rounding(window) > px(0.) {
+            px(26.)
+        } else {
+            px(0.)
+        };
+        self.list_width = window.viewport_size().width - shadow - px(view::SIDEBAR + 10.);
         let page = match self.page {
             Page::Computer => self.computer_page(theme, cx),
             Page::Folder(_) => self.folder_page(theme, cx),
             Page::Settings => self.settings_page(theme, cx),
         };
-        div()
+        let content = div()
             .track_focus(&self.focus)
             .on_action(cx.listener(Self::go_back))
             .on_action(cx.listener(Self::go_forward))
             .on_action(cx.listener(Self::go_up))
             .on_action(cx.listener(Self::refresh))
-            .on_action(cx.listener(Self::select_next))
-            .on_action(cx.listener(Self::select_previous))
-            .on_action(cx.listener(Self::select_first))
-            .on_action(cx.listener(Self::select_last))
+            .on_action(cx.listener(Self::go_to_my_pc))
+            .on_action(cx.listener(Self::open_terminal))
+            .on_action(cx.listener(Self::copy_path))
+            .on_action(cx.listener(Self::copy_relative_path))
+            .on_action(cx.listener(Self::show_menu_by_key))
+            .on_action(cx.listener(|this, _: &NewWindow, _, cx| {
+                crate::window::open_window(this.dir().map(Page::Folder), cx);
+            }))
+            .on_action(cx.listener(Self::edit_address))
+            .on_action(cx.listener(Self::select_all))
+            .on_action(cx.listener(Self::select_none))
+            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_cursor(0, -1, false, cx)))
+            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_cursor(0, 1, false, cx)))
+            .on_action(
+                cx.listener(|this, _: &SelectLeft, _, cx| this.move_cursor(-1, 0, false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectRight, _, cx| this.move_cursor(1, 0, false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectFirst, _, cx| this.move_cursor(0, FAR_UP, false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectLast, _, cx| this.move_cursor(0, FAR_DOWN, false, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ExtendUp, _, cx| this.move_cursor(0, -1, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendDown, _, cx| this.move_cursor(0, 1, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendLeft, _, cx| this.move_cursor(-1, 0, true, cx)))
+            .on_action(cx.listener(|this, _: &ExtendRight, _, cx| this.move_cursor(1, 0, true, cx)))
+            .on_action(
+                cx.listener(|this, _: &ExtendFirst, _, cx| this.move_cursor(0, FAR_UP, true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ExtendLast, _, cx| this.move_cursor(0, FAR_DOWN, true, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowDetails, _, cx| this.set_view(View::Details, cx)))
+            .on_action(cx.listener(|this, _: &ShowList, _, cx| this.set_view(View::List, cx)))
+            .on_action(cx.listener(|this, _: &ShowGrid, _, cx| this.set_view(View::Grid, cx)))
+            .on_action(cx.listener(|this, _: &ShowGallery, _, cx| this.set_view(View::Gallery, cx)))
             .on_action(cx.listener(Self::open_selected))
             .on_action(cx.listener(Self::toggle_hidden))
             .on_action(cx.listener(Self::open_settings))
@@ -900,7 +830,25 @@ impl Render for Explorer {
                 MouseButton::Navigate(NavigationDirection::Forward),
                 cx.listener(|this, _, window, cx| this.go_forward(&GoForward, window, cx)),
             )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                if std::mem::take(&mut this.moving) && event.dragging() {
+                    window.start_window_move();
+                }
+                if this.press.is_some() {
+                    if event.dragging() {
+                        this.drag_box(event.position, cx);
+                    } else {
+                        // The button was released outside the window.
+                        this.release(false, window, cx);
+                    }
+                }
+                if this.resizing.is_some() {
+                    if event.dragging() {
+                        this.drag_edge(event.position.x, cx);
+                    } else {
+                        this.end_resize(cx);
+                    }
+                }
                 match this.dragging {
                     Some(slider) if event.dragging() => {
                         this.move_slider(slider, event.position, cx);
@@ -912,140 +860,84 @@ impl Render for Explorer {
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
+                cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
+                    this.release(!event.modifiers.modified(), window, cx);
+                    this.end_resize(cx);
                     this.menu_just_closed = false;
+                    this.moving = false;
                     this.end_drag(cx);
                 }),
             )
             .size_full()
             .flex()
-            .bg(theme.background)
+            .flex_col()
+            .rounded(rounding(window))
+            .bg(theme.frame)
             .text_color(theme.text)
-            .text_sm()
-            .child(self.sidebar(theme, cx))
+            .font_family(SANS)
+            .text_size(px(self.settings.appearance.font_size))
+            .child(self.title_bar(theme, window, cx))
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
-                    .h_full()
+                    .min_h_0()
                     .flex()
-                    .flex_col()
-                    .child(self.toolbar(theme, cx))
-                    .child(page)
-                    .children(self.status_bar(theme)),
+                    .child(self.sidebar(theme, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .mr(px(8.))
+                            .mb(px(8.))
+                            .flex()
+                            .flex_col()
+                            .overflow_hidden()
+                            .rounded(px(10.))
+                            .bg(theme.panel)
+                            .border_1()
+                            .border_color(theme.border)
+                            .child(page)
+                            .children(self.problem.clone().map(|text| {
+                                div()
+                                    .flex_none()
+                                    .px(px(20.))
+                                    .py(px(12.))
+                                    .border_t_1()
+                                    .border_color(theme.border)
+                                    .child(crate::widgets::problem(text, theme))
+                            }))
+                            .children(self.status_bar(theme, cx)),
+                    ),
             )
+            .children(self.menu.as_ref().map(|(menu, _)| menu.clone()));
+        frame(content, theme, window)
     }
 }
 
-/// Path parts from the home folder, or from the root when outside of it.
-fn crumbs(dir: &Path, home: Option<&Path>) -> Vec<(SharedString, Page)> {
-    let mut crumbs = Vec::new();
-    for path in dir.ancestors() {
-        let is_home = home == Some(path);
-        let name = if is_home {
-            "Home".into()
-        } else {
-            let name = path.file_name().unwrap_or(path.as_os_str());
-            SharedString::from(name.to_string_lossy().into_owned())
-        };
-        crumbs.push((name, Page::Folder(path.to_path_buf())));
-        if is_home {
-            break;
+/// What was typed into the address bar: `~`, relative paths and quotes around it are fine.
+fn typed_path(text: &str, base: Option<&Path>, home: Option<&Path>) -> PathBuf {
+    let text = text.trim();
+    let quoted = |mark: char| text.strip_prefix(mark)?.strip_suffix(mark);
+    let text = quoted('"').or_else(|| quoted('\'')).unwrap_or(text);
+    let path = match (text.strip_prefix('~'), home) {
+        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
+            home.join(rest.trim_start_matches(['/', '\\']))
+        }
+        _ => PathBuf::from(text),
+    };
+    let path = base.map_or(path.clone(), |base| base.join(&path));
+    // Resolves `..` by name, so the path bar shows a clean path.
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                clean.pop();
+            }
+            std::path::Component::CurDir => {}
+            part => clean.push(part),
         }
     }
-    crumbs.reverse();
-    crumbs
-}
-
-fn disk_icon(disk: &Disk) -> Icon {
-    if disk.removable {
-        Icon::Usb
-    } else {
-        Icon::Disk
-    }
-}
-
-fn usage_bar(disk: &Disk, height: f32, theme: Theme) -> impl IntoElement + use<> {
-    let color = if disk.fill() > 0.9 {
-        theme.danger
-    } else {
-        theme.accent
-    };
-    div()
-        .w_full()
-        .h(px(height))
-        .rounded_full()
-        .bg(theme.track)
-        .child(
-            div()
-                .h_full()
-                .w(relative(disk.fill()))
-                .rounded_full()
-                .bg(color),
-        )
-}
-
-fn columns(name: impl IntoElement, size: impl IntoElement, modified: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .gap(px(16.))
-        .child(div().flex_1().min_w_0().child(name))
-        .child(div().w(px(80.)).flex_none().text_right().child(size))
-        .child(div().w(px(136.)).flex_none().child(modified))
-}
-
-fn card(id: String, theme: Theme) -> Stateful<Div> {
-    div()
-        .debug_selector(|| id.clone())
-        .id(SharedString::from(id))
-        .p(px(12.))
-        .flex()
-        .gap(px(12.))
-        .rounded(px(8.))
-        .bg(theme.sidebar)
-        .border_1()
-        .border_color(theme.border)
-        .cursor_pointer()
-        .hover(|card| card.bg(theme.hover))
-}
-
-fn message(text: String, color: gpui::Rgba) -> AnyElement {
-    div()
-        .flex_1()
-        .p(px(24.))
-        .flex()
-        .justify_center()
-        .text_color(color)
-        .child(text)
-        .into_any_element()
-}
-
-pub fn page_body(id: &'static str) -> Stateful<Div> {
-    div()
-        .id(id)
-        .flex_1()
-        .min_h_0()
-        .overflow_y_scroll()
-        .p(px(24.))
-        .flex()
-        .flex_col()
-        .gap(px(28.))
-}
-
-pub fn section(title: &'static str, content: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .gap(px(12.))
-        .child(
-            div()
-                .text_base()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(title),
-        )
-        .child(content)
+    clean
 }
 
 #[cfg(test)]

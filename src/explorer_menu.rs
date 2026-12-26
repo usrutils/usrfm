@@ -1,0 +1,457 @@
+// SPDX-FileCopyrightText: 2026 Arne K.
+// SPDX-License-Identifier: EUPL-1.2
+
+//! What the right-click menus of the window contain and do.
+
+use gpui::{App, DismissEvent, MouseDownEvent, Point};
+
+use super::files::{column_name, view_name};
+use super::view::section_name;
+use super::*;
+use crate::custom_menu::{self, BuiltIn, Node};
+use crate::icon::Icon;
+use crate::launch;
+use crate::menu::{Item, Menu};
+use crate::settings::{Column, Columns};
+use crate::window::open_window;
+
+/// Runs a method of the window from a menu entry.
+fn with<R>(
+    window: &Entity<Explorer>,
+    run: impl Fn(&mut Explorer, &mut Window, &mut Context<Explorer>) -> R + 'static,
+) -> impl Fn(&mut Window, &mut App) + 'static {
+    let weak = window.downgrade();
+    move |window, cx| {
+        weak.update(cx, |this, cx| {
+            run(this, window, cx);
+        })
+        .ok();
+    }
+}
+
+impl Explorer {
+    /// Reads the entries from the settings folder, for the next time a menu opens.
+    pub(super) fn load_menu(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = self.paths.as_ref().map(|paths| paths.context_menu.clone()) else {
+            self.menu_nodes = custom_menu::standard();
+            return;
+        };
+        let loaded = cx.background_spawn(async move { custom_menu::load_or_standard(&dir) });
+        cx.spawn(async move |this, cx| {
+            let nodes: Vec<Node> = loaded.await;
+            this.update(cx, |this, _| this.menu_nodes = nodes).ok();
+        })
+        .detach();
+    }
+
+    fn show_menu(
+        &mut self,
+        items: Vec<Item>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Someone may have deleted all entries.
+        if items.is_empty() {
+            return;
+        }
+        let icons = self.icons.clone();
+        let menu = cx.new(|cx| Menu::new(items, at, icons, window, cx));
+        let closed = cx.subscribe(&menu, |this, menu, _: &DismissEvent, cx| {
+            // Another menu may have replaced this one already.
+            if this.menu.as_ref().is_some_and(|(open, _)| *open == menu) {
+                this.menu = None;
+            }
+            cx.notify();
+        });
+        self.menu = Some((menu, closed));
+        cx.notify();
+    }
+
+    fn entries(&self, paths: Vec<PathBuf>, dir: PathBuf, cx: &mut Context<Self>) -> Vec<Item> {
+        let key = |action: BuiltIn, id: &str| Some((action, self.key(id)?.into()));
+        let state = custom_menu::State {
+            hidden_shown: self.settings.show_hidden,
+            keys: [
+                key(BuiltIn::Open, "open"),
+                key(BuiltIn::OpenInTerminal, "terminal"),
+                key(BuiltIn::CopyAbsolutePath, "copy-path"),
+                key(BuiltIn::CopyRelativePath, "copy-relative-path"),
+                key(BuiltIn::SelectAll, "select-all"),
+                key(BuiltIn::ToggleHidden, "hidden"),
+                key(BuiltIn::Refresh, "refresh"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+        };
+        let weak = cx.weak_entity();
+        let report = weak.clone();
+        let target = (paths.clone(), dir.clone());
+        custom_menu::items(
+            &self.menu_nodes,
+            &paths,
+            &dir,
+            &state,
+            Rc::new(move |action, window, cx| {
+                let (paths, dir) = &target;
+                weak.update(cx, |this, cx| {
+                    this.run_built_in(action, paths, dir, window, cx)
+                })
+                .ok();
+            }),
+            Rc::new(move |problem, _, cx| {
+                report.update(cx, |this, cx| this.report(problem, cx)).ok();
+            }),
+        )
+    }
+
+    fn run_built_in(
+        &mut self,
+        action: BuiltIn,
+        paths: &[PathBuf],
+        dir: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = paths.first().map_or(dir, PathBuf::as_path);
+        match action {
+            BuiltIn::Open => {
+                let folders: Vec<_> = paths.iter().filter(|path| path.is_dir()).collect();
+                if let [folder] = folders[..] {
+                    self.go(Page::Folder(folder.clone()), cx);
+                }
+                for path in paths.iter().filter(|path| !path.is_dir()) {
+                    self.open_file(path, cx);
+                }
+            }
+            BuiltIn::OpenInNewWindow => {
+                let folders: Vec<&Path> = match paths {
+                    [] => vec![dir],
+                    _ => paths
+                        .iter()
+                        .map(PathBuf::as_path)
+                        .filter(|p| p.is_dir())
+                        .collect(),
+                };
+                for folder in folders {
+                    open_window(Some(Page::Folder(folder.to_path_buf())), cx);
+                }
+            }
+            BuiltIn::OpenInTerminal => {
+                let folder = if target.is_dir() { target } else { dir };
+                self.open_terminal_in(folder, cx);
+            }
+            BuiltIn::CopyAbsolutePath if paths.is_empty() => copy(&[dir], cx),
+            BuiltIn::CopyAbsolutePath => copy(paths, cx),
+            BuiltIn::CopyRelativePath => {
+                let relative = |path: &PathBuf| custom_menu::relative_path(path, dir);
+                copy(&paths.iter().map(relative).collect::<Vec<_>>(), cx);
+            }
+            BuiltIn::CopyName => {
+                let names = paths.iter().filter_map(|path| path.file_name());
+                copy(&names.collect::<Vec<_>>(), cx);
+            }
+            BuiltIn::SelectAll => self.select_all(&SelectAll, window, cx),
+            BuiltIn::ToggleHidden => self.toggle_hidden(&ToggleHidden, window, cx),
+            BuiltIn::Refresh => self.refresh(&Refresh, window, cx),
+            BuiltIn::Separator => {}
+        }
+    }
+
+    fn open_terminal_in(&mut self, dir: &Path, cx: &mut Context<Self>) {
+        let started = match self.settings.open.terminal.as_slice() {
+            [program, args @ ..] => launch::spawn(program, args, dir),
+            [] => launch::terminal(dir),
+        };
+        if let Err(error) = started {
+            self.report(format!("Cannot open a terminal: {error}"), cx);
+        }
+    }
+
+    pub(super) fn open_terminal(
+        &mut self,
+        _: &OpenTerminal,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(dir) = self.dir() {
+            self.open_terminal_in(&dir, cx);
+        }
+    }
+
+    pub(super) fn dir(&self) -> Option<PathBuf> {
+        match &self.page {
+            Page::Folder(dir) => Some(dir.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn copy_path(&mut self, _: &CopyPath, _: &mut Window, cx: &mut Context<Self>) {
+        match self.selected_paths() {
+            paths if paths.is_empty() => self.copy_address(cx),
+            paths => copy(&paths, cx),
+        }
+    }
+
+    pub(super) fn copy_relative_path(
+        &mut self,
+        _: &CopyRelativePath,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(dir) = self.dir() {
+            let paths = self.selected_paths();
+            self.run_built_in(BuiltIn::CopyRelativePath, &paths, &dir, window, cx);
+        }
+    }
+
+    /// Menu for the selection, or for the open folder when nothing is selected.
+    pub(super) fn show_entry_menu(
+        &mut self,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(dir) = self.dir() else { return };
+        let mut items = self.entries(self.selected_paths(), dir, cx);
+        if self.selected.is_empty() {
+            let this = cx.entity();
+            let views = [View::Details, View::List, View::Grid, View::Gallery];
+            let views = views.map(|view| {
+                Item::action(
+                    view_name(view),
+                    with(&this, move |this, _, cx| this.set_view(view, cx)),
+                )
+                .checked(self.settings.view == view)
+            });
+            let mut top = vec![
+                Item::submenu("View", views.into()),
+                Item::submenu("Sort by", self.sort_items(cx)),
+                Item::Separator,
+            ];
+            top.append(&mut items);
+            items = top;
+        }
+        self.show_menu(items, at, window, cx);
+    }
+
+    /// Opens the menu with the keyboard, beside the selected entry.
+    pub(super) fn show_menu_by_key(
+        &mut self,
+        _: &ShowMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let at = self.cursor_position();
+        self.show_entry_menu(at, window, cx);
+    }
+
+    fn sort_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
+        let this = cx.entity();
+        let sorted = &self.settings.columns;
+        let columns = [
+            Column::Name,
+            Column::Size,
+            Column::Kind,
+            Column::Modified,
+            Column::Created,
+        ];
+        let mut items: Vec<Item> = columns
+            .into_iter()
+            .map(|column| {
+                let sort = with(&this, move |this, _, cx| {
+                    this.change_now(|settings| settings.columns.sort = column, cx);
+                });
+                Item::action(column_name(column), sort).checked(sorted.sort == column)
+            })
+            .collect();
+        items.push(Item::Separator);
+        for (name, descending) in [("Ascending", false), ("Descending", true)] {
+            let order = with(&this, move |this, _, cx| {
+                this.change_now(|settings| settings.columns.descending = descending, cx);
+            });
+            items.push(Item::action(name, order).checked(sorted.descending == descending));
+        }
+        items
+    }
+
+    pub(super) fn show_column_menu(
+        &mut self,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.entity();
+        let mut items = vec![Item::label("Columns")];
+        for column in [
+            Column::Size,
+            Column::Kind,
+            Column::Modified,
+            Column::Created,
+        ] {
+            let shown = self.settings.columns.shown.contains(&column);
+            let toggle = with(&this, move |this, _, cx| {
+                this.change_now(
+                    |settings| {
+                        let columns = &mut settings.columns.shown;
+                        if shown {
+                            columns.retain(|known| *known != column);
+                        } else {
+                            columns.push(column);
+                            columns.sort();
+                        }
+                    },
+                    cx,
+                );
+            });
+            items.push(Item::action(column_name(column), toggle).checked(shown));
+        }
+        let sizes = self.settings.folder_sizes;
+        items.extend([
+            Item::Separator,
+            Item::action(
+                "Calculate folder sizes",
+                with(&this, move |this, _, cx| {
+                    this.change_now(|settings| settings.folder_sizes = !sizes, cx);
+                }),
+            )
+            .checked(sizes),
+            Item::submenu("Sort by", self.sort_items(cx)),
+            Item::Separator,
+            Item::action(
+                "Reset columns",
+                with(&this, |this, _, cx| {
+                    this.change_now(|settings| settings.columns = Columns::default(), cx);
+                }),
+            ),
+        ]);
+        self.show_menu(items, at, window, cx);
+    }
+
+    /// Right click on a folder or disk outside of the file list.
+    pub(super) fn place_menu(
+        &self,
+        path: &Path,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        let path = path.to_path_buf();
+        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            let dir = this
+                .dir()
+                .unwrap_or_else(|| path.parent().unwrap_or(&path).to_path_buf());
+            let mut items = this.entries(vec![path.clone()], dir, cx);
+            items.extend(this.sidebar_items(&path, cx));
+            this.show_menu(items, event.position, window, cx);
+        })
+    }
+
+    /// Order and visibility of an entry in the sidebar.
+    fn sidebar_items(&self, path: &Path, cx: &mut Context<Self>) -> Vec<Item> {
+        let folders: Vec<_> = self
+            .sorted_folders()
+            .into_iter()
+            .map(|p| p.path.clone())
+            .collect();
+        let disks: Vec<_> = self
+            .sorted_disks()
+            .into_iter()
+            .map(|p| p.path.clone())
+            .collect();
+        let Some(group) = [folders, disks]
+            .into_iter()
+            .find(|g| g.iter().any(|p| p == path))
+        else {
+            return Vec::new();
+        };
+        let this = cx.entity();
+        let ix = group.iter().position(|known| known == path).unwrap_or(0);
+        let step = |name: &'static str, icon: Option<Icon>, target: Option<PathBuf>| {
+            let (path, enabled) = (path.to_path_buf(), target.is_some());
+            let target = target.unwrap_or_default();
+            let run = with(&this, move |this, _, cx| {
+                this.move_place(&path, &target, cx)
+            });
+            Item::action(name, run).icon(icon).enabled(enabled)
+        };
+        let hidden = path.to_string_lossy().into_owned();
+        vec![
+            Item::Separator,
+            step(
+                "Move up",
+                None,
+                ix.checked_sub(1).map(|ix| group[ix].clone()),
+            ),
+            step("Move down", None, group.get(ix + 1).cloned()),
+            Item::action(
+                "Hide from sidebar",
+                with(&this, move |this, _, cx| {
+                    let hide =
+                        |settings: &mut Settings| settings.sidebar.hidden.push(hidden.clone());
+                    this.change_now(hide, cx);
+                }),
+            ),
+        ]
+    }
+
+    pub(super) fn section_menu(
+        &self,
+        id: &'static str,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            let owner = cx.entity();
+            let sections = this.sections();
+            let ix = sections.iter().position(|known| *known == id).unwrap_or(0);
+            let step = |name: &'static str, target: Option<&'static str>| {
+                let run = with(&owner, move |this, _, cx| {
+                    this.move_section(id, target.unwrap_or(id), cx);
+                });
+                Item::action(name, run).enabled(target.is_some())
+            };
+            let hidden = this.settings.sidebar.hidden.clone();
+            let is_open = !this
+                .settings
+                .sidebar
+                .collapsed
+                .iter()
+                .any(|known| known == id);
+            let items = vec![
+                Item::label(section_name(id)),
+                Item::action(
+                    if is_open { "Collapse" } else { "Expand" },
+                    with(&owner, move |this, _, cx| this.toggle_section(id, cx)),
+                ),
+                step("Move up", ix.checked_sub(1).map(|ix| sections[ix])),
+                step("Move down", sections.get(ix + 1).copied()),
+                Item::Separator,
+                Item::action(
+                    "Show hidden entries",
+                    with(&owner, |this, _, cx| {
+                        this.change_now(|settings| settings.sidebar.hidden.clear(), cx);
+                    }),
+                )
+                .enabled(!hidden.is_empty()),
+            ];
+            this.show_menu(items, event.position, window, cx);
+        })
+    }
+
+    /// The shortcut of a command as text.
+    fn key(&self, id: &str) -> Option<String> {
+        let key = match id {
+            "open" => "Enter",
+            "select-all" => "Ctrl+A",
+            "hidden" => "Ctrl+H",
+            "refresh" => "F5",
+            _ => return None,
+        };
+        Some(key.into())
+    }
+}
+
+fn copy<P: AsRef<Path>>(paths: &[P], cx: &mut App) {
+    let text = custom_menu::copy_text(paths);
+    cx.write_to_clipboard(ClipboardItem::new_string(text));
+}

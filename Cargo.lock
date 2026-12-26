@@ -5712,12 +5712,16 @@ dependencies = [
  "dirs 7.0.0",
  "gpui",
  "gpui_platform",
+ "image",
  "jiff 1.1.1",
+ "resvg",
  "rusqlite",
  "serde",
  "serde_json",
  "sysinfo 0.40.5",
  "toml_edit 0.25.22+spec-1.1.0",
+ "unicode-segmentation",
+ "uuid",
 ]
 
 [[package]]

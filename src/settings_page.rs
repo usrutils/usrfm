@@ -5,13 +5,14 @@
 
 use gpui::{
     AnyElement, Context, Div, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
-    SharedString, Stateful, canvas, deferred, div, prelude::*, px, relative,
+    SharedString, canvas, deferred, div, prelude::*, px, relative,
 };
 
-use crate::explorer::{Explorer, page_body, section};
-use crate::icon::{CUSTOM, Icon};
+use crate::explorer::Explorer;
+use crate::icon::{CUSTOM, Icon, Pack};
 use crate::settings::{FILL, IconSettings, SIZE, THICKNESS};
 use crate::theme::Theme;
+use crate::widgets::{button, mono, page_body, problem, section, switch};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Slider {
@@ -69,21 +70,6 @@ impl Slider {
     }
 }
 
-const PREVIEW: [Icon; 12] = [
-    Icon::Folder,
-    Icon::Home,
-    Icon::Documents,
-    Icon::Downloads,
-    Icon::Pictures,
-    Icon::Music,
-    Icon::Videos,
-    Icon::Code,
-    Icon::Archive,
-    Icon::Disk,
-    Icon::Usb,
-    Icon::Settings,
-];
-
 impl Explorer {
     pub fn move_slider(&mut self, slider: Slider, at: Point<Pixels>, cx: &mut Context<Self>) {
         let bounds = self.slider_bounds[slider as usize].get();
@@ -139,7 +125,7 @@ impl Explorer {
                     this.choose_pack(CUSTOM, cx);
                 }
                 Ok(Err(error)) => {
-                    this.icons.error = Some(format!("Cannot open the folder picker: {error}"));
+                    this.settings_error = Some(format!("Cannot open the folder picker: {error}"));
                     cx.notify();
                 }
                 _ => {}
@@ -153,26 +139,9 @@ impl Explorer {
         let icons = &self.settings.icons;
         let pack = self.packs.iter().find(|pack| pack.id == icons.pack);
 
-        let mut controls = div().flex().flex_col().gap(px(16.)).child(row(
-            "Icon pack",
-            self.pack_menu(theme, cx),
-            theme,
-        ));
+        let mut controls = group(theme).child(row("Pack", self.pack_menu(theme, cx), theme));
         if let Some(pack) = pack.filter(|pack| pack.styles.len() > 1) {
-            let current = &pack.style(&icons.style).name;
-            let mut styles = div().flex().flex_wrap().gap(px(6.));
-            for style in &pack.styles {
-                let name = style.name.clone();
-                styles = styles.child(
-                    button(style.name.clone(), style.name == *current, theme).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            this.change(|settings| settings.icons.style = name.clone(), cx);
-                            this.save_settings(cx);
-                        }),
-                    ),
-                );
-            }
-            controls = controls.child(row("Style", styles, theme));
+            controls = controls.child(row("Style", self.styles(pack, theme, cx), theme));
         }
         controls = controls.child(self.slider(Slider::Size, self.icons.size, theme, cx));
         if let Some(value) = self.icons.thickness {
@@ -183,46 +152,6 @@ impl Explorer {
             let value = icons.fill.unwrap_or(value);
             controls = controls.child(self.slider(Slider::Fill, value, theme, cx));
         }
-        if icons.thickness.is_some() || icons.fill.is_some() {
-            controls = controls.child(row(
-                "",
-                div()
-                    .flex()
-                    .child(
-                        button("Reset to original", false, theme).on_click(cx.listener(
-                            |this, _, _, cx| {
-                                this.change(
-                                    |settings| {
-                                        settings.icons.thickness = None;
-                                        settings.icons.fill = None;
-                                    },
-                                    cx,
-                                );
-                                this.save_settings(cx);
-                            },
-                        )),
-                    ),
-                theme,
-            ));
-        }
-
-        let mut preview = div()
-            .p(px(16.))
-            .flex()
-            .flex_wrap()
-            .gap(px(18.))
-            .rounded(px(8.))
-            .bg(theme.sidebar)
-            .border_1()
-            .border_color(theme.border);
-        for icon in PREVIEW {
-            let color = if icon == Icon::Folder {
-                theme.accent
-            } else {
-                theme.text
-            };
-            preview = preview.child(self.icons.draw(icon, self.icons.size * 1.4, color));
-        }
         let credit = match pack {
             Some(pack) => format!("{} by {}, {}", pack.name, pack.author, pack.license),
             None => icons
@@ -231,65 +160,34 @@ impl Explorer {
                 .map(|dir| dir.display().to_string())
                 .unwrap_or_default(),
         };
-        controls = controls
-            .child(preview)
-            .child(div().text_xs().text_color(theme.muted).child(credit))
-            .children(self.icons.error.clone().map(|error| problem(error, theme)));
-
-        let hidden = self.settings.show_hidden;
-        let recent = self.settings.recent;
-        let general = div()
+        let changed = icons.thickness.is_some() || icons.fill.is_some();
+        let footer = div()
+            .min_h(px(32.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .text_color(theme.muted)
+            .child(credit)
+            .when(changed, |footer| {
+                footer.child(button("Reset to original", theme).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        let reset = |settings: &mut crate::settings::Settings| {
+                            settings.icons.thickness = None;
+                            settings.icons.fill = None;
+                        };
+                        this.change(reset, cx);
+                        this.save_settings(cx);
+                    },
+                )))
+            });
+        let look = div()
             .flex()
             .flex_col()
-            .gap(px(16.))
-            .child(row(
-                "Hidden files",
-                switch("show hidden", hidden, theme).on_click(cx.listener(|this, _, _, cx| {
-                    this.change(|settings| settings.show_hidden = !settings.show_hidden, cx);
-                    this.save_settings(cx);
-                })),
-                theme,
-            ))
-            .child(row(
-                "Recent folders",
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(16.))
-                    .child(switch("recent", recent, theme).on_click(cx.listener(
-                        |this, _, _, cx| {
-                            this.change(|settings| settings.recent = !settings.recent, cx);
-                            this.save_settings(cx);
-                        },
-                    )))
-                    .child(
-                        button("Clear", false, theme)
-                            .on_click(cx.listener(|this, _, _, cx| this.clear_recent(cx))),
-                    ),
-                theme,
-            ));
-
-        let file = self.paths.as_ref().map(|paths| {
-            let path = paths.settings.clone();
-            let shown = path.display().to_string();
-            div()
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .text_color(theme.muted)
-                        .child(shown),
-                )
-                .when(path.exists(), |row| {
-                    row.child(
-                        button("Edit", false, theme)
-                            .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&path))),
-                    )
-                })
-        });
+            .gap(px(12.))
+            .child(self.preview(theme))
+            .child(controls)
+            .children(self.icons.error.clone().map(|error| problem(error, theme)))
+            .child(footer);
 
         page_body("settings page")
             .children(
@@ -297,10 +195,131 @@ impl Explorer {
                     problem(format!("The settings file has a problem:\n{error}"), theme)
                 }),
             )
-            .child(section("Icons", controls))
-            .child(section("General", general))
-            .children(file.map(|file| section("Settings file", file)))
+            .child(section("Icons", look))
+            .child(section("Files", self.general(theme, cx)))
             .into_any_element()
+    }
+
+    /// The chosen icons in the sizes and colors they have in the app.
+    fn preview(&self, theme: Theme) -> impl IntoElement + use<> {
+        let icons = [
+            Icon::Folder,
+            Icon::Documents,
+            Icon::Pictures,
+            Icon::Music,
+            Icon::Videos,
+            Icon::Archive,
+            Icon::Disk,
+            Icon::Usb,
+        ];
+        div()
+            .h(px(112.))
+            .px(px(28.))
+            .flex()
+            .items_center()
+            .justify_between()
+            .rounded(px(12.))
+            .bg(theme.frame)
+            .children(icons.map(|icon| self.icons.draw(icon, 36., theme.of_icon(icon))))
+    }
+
+    fn styles(
+        &self,
+        pack: &Pack,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = &pack.style(&self.settings.icons.style).name;
+        let mut styles = div().flex().flex_wrap().gap(px(8.));
+        for style in &pack.styles {
+            let name = style.name.clone();
+            let selected = style.name == *current;
+            let color = if selected { theme.accent } else { theme.text };
+            styles = styles.child(
+                div()
+                    .debug_selector(|| format!("button {}", style.name))
+                    .id(SharedString::from(style.name.clone()))
+                    .min_w(px(84.))
+                    .h(px(76.))
+                    .px(px(8.))
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(8.))
+                    .rounded(px(8.))
+                    .border_2()
+                    .cursor_pointer()
+                    .map(|tile| {
+                        if selected {
+                            tile.bg(theme.panel).border_color(theme.accent)
+                        } else {
+                            tile.bg(theme.hover)
+                                .border_color(theme.hover)
+                                .text_color(theme.muted)
+                                .hover(|tile| tile.border_color(theme.track))
+                        }
+                    })
+                    .children(style.draw(Icon::Folder, 26., color))
+                    .child(div().text_size(px(12.)).child(style.name.clone()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.change(|settings| settings.icons.style = name.clone(), cx);
+                        this.save_settings(cx);
+                    })),
+            );
+        }
+        styles
+    }
+
+    fn general(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let recent = div()
+            .flex()
+            .items_center()
+            .gap(px(16.))
+            .child(
+                switch("recent", self.settings.recent, theme).on_click(cx.listener(
+                    |this, _, _, cx| {
+                        this.change(|settings| settings.recent = !settings.recent, cx);
+                        this.save_settings(cx);
+                    },
+                )),
+            )
+            .child(
+                button("Clear", theme)
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_recent(cx))),
+            );
+        let hidden = switch("show hidden", self.settings.show_hidden, theme).on_click(cx.listener(
+            |this, _, _, cx| {
+                this.change(|settings| settings.show_hidden = !settings.show_hidden, cx);
+                this.save_settings(cx);
+            },
+        ));
+        let file = self.paths.as_ref().map(|paths| {
+            let path = paths.settings.clone();
+            let shown = path.display().to_string();
+            let line = div()
+                .flex()
+                .items_center()
+                .gap(px(16.))
+                .child(
+                    mono(shown)
+                        .min_w_0()
+                        .truncate()
+                        .text_size(px(12.))
+                        .text_color(theme.muted),
+                )
+                .when(path.exists(), |line| {
+                    line.child(
+                        button("Edit", theme)
+                            .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&path))),
+                    )
+                });
+            row("Settings file", line, theme)
+        });
+        group(theme)
+            .child(row("Show hidden files", hidden, theme))
+            .child(row("Remember recent folders", recent, theme))
+            .children(file)
     }
 
     fn pack_menu(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
@@ -312,22 +331,20 @@ impl Explorer {
         };
         div()
             .relative()
-            .w(px(260.))
+            .w(px(320.))
             .child(
                 div()
                     .id("pack menu")
                     .debug_selector(|| "pack menu".into())
-                    .h(px(34.))
-                    .px(px(12.))
+                    .h(px(38.))
+                    .px(px(14.))
                     .flex()
                     .items_center()
                     .justify_between()
-                    .rounded(px(6.))
-                    .bg(theme.sidebar)
-                    .border_1()
-                    .border_color(theme.border)
+                    .rounded(px(8.))
+                    .bg(theme.hover)
                     .cursor_pointer()
-                    .hover(|button| button.bg(theme.hover))
+                    .hover(|button| button.bg(theme.track))
                     .child(name)
                     .child(
                         self.icons
@@ -348,48 +365,64 @@ impl Explorer {
 
     fn pack_list(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
         let current = self.settings.icons.pack.as_str();
+        let sample = [Icon::Folder, Icon::Documents, Icon::Pictures, Icon::Music];
         let item = |id: SharedString, name: SharedString, selected: bool| {
             div()
                 .debug_selector(|| format!("pack {id}"))
                 .id(id)
-                .h(px(32.))
+                .h(px(38.))
                 .flex_none()
-                .px(px(10.))
+                .px(px(12.))
                 .flex()
                 .items_center()
-                .justify_between()
-                .rounded(px(4.))
+                .gap(px(12.))
+                .rounded(px(7.))
                 .cursor_pointer()
                 .hover(|item| item.bg(theme.hover))
-                .child(name)
-                .when(selected, |item| {
-                    item.child(self.icons.draw(Icon::Check, 14., theme.accent))
-                })
+                .when(selected, |item| item.text_color(theme.accent))
+                .child(div().flex_1().min_w_0().truncate().child(name))
         };
         let mut list = div()
             .id("packs")
-            .max_h(px(300.))
+            .max_h(px(342.))
             .flex()
             .flex_col()
             .overflow_y_scroll();
         for pack in &self.packs {
             let id = pack.id;
+            let default = IconSettings::default();
+            let style = pack.style(if id == default.pack {
+                &default.style
+            } else {
+                ""
+            });
+            let color = if id == current {
+                theme.accent
+            } else {
+                theme.muted
+            };
             list = list.child(
                 item(id.into(), pack.name.clone().into(), id == current)
+                    .children(
+                        sample
+                            .map(|icon| style.draw(icon, 18., color))
+                            .into_iter()
+                            .flatten(),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_pack(id, cx))),
             );
         }
         div()
             .absolute()
-            .top(px(38.))
+            .top(px(44.))
             .left_0()
             .w_full()
-            .p(px(4.))
+            .p(px(6.))
             .flex()
             .flex_col()
             .occlude()
-            .rounded(px(8.))
-            .bg(theme.sidebar)
+            .rounded(px(12.))
+            .bg(theme.raised)
             .border_1()
             .border_color(theme.border)
             .shadow_lg()
@@ -400,7 +433,7 @@ impl Explorer {
             }))
             .child(list)
             // Outside the scrolling list, so it is always visible.
-            .child(div().h(px(1.)).flex_none().my(px(4.)).bg(theme.border))
+            .child(div().h(px(1.)).flex_none().my(px(6.)).bg(theme.border))
             .child(
                 item(CUSTOM.into(), "Add your own…".into(), current == CUSTOM)
                     .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
@@ -454,7 +487,7 @@ impl Explorer {
                     .rounded_full()
                     .bg(theme.text)
                     .border_2()
-                    .border_color(theme.background),
+                    .border_color(theme.panel),
             )
             .on_mouse_down(
                 MouseButton::Left,
@@ -477,6 +510,16 @@ impl Explorer {
     }
 }
 
+fn group(theme: Theme) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .p(px(20.))
+        .rounded(px(12.))
+        .bg(theme.raised)
+}
+
 fn row(name: &'static str, control: impl IntoElement, theme: Theme) -> Div {
     div()
         .flex()
@@ -490,53 +533,4 @@ fn row(name: &'static str, control: impl IntoElement, theme: Theme) -> Div {
                 .child(name),
         )
         .child(div().flex_1().min_w_0().child(control))
-}
-
-fn button(name: impl Into<SharedString>, selected: bool, theme: Theme) -> Stateful<Div> {
-    let name = name.into();
-    div()
-        .debug_selector(|| format!("button {name}"))
-        .id(name.clone())
-        .h(px(30.))
-        .px(px(12.))
-        .flex()
-        .flex_none()
-        .items_center()
-        .rounded(px(6.))
-        .border_1()
-        .cursor_pointer()
-        .map(|button| {
-            if selected {
-                button.bg(theme.selected).border_color(theme.accent)
-            } else {
-                button
-                    .bg(theme.sidebar)
-                    .border_color(theme.border)
-                    .hover(|button| button.bg(theme.hover))
-            }
-        })
-        .child(name)
-}
-
-fn switch(id: &'static str, on: bool, theme: Theme) -> Stateful<Div> {
-    div()
-        .id(id)
-        .debug_selector(|| id.into())
-        .w(px(40.))
-        .h(px(22.))
-        .p(px(3.))
-        .flex()
-        .rounded_full()
-        .cursor_pointer()
-        .bg(if on { theme.accent } else { theme.track })
-        .when(on, |switch| switch.justify_end())
-        .child(div().size(px(16.)).rounded_full().bg(if on {
-            theme.background
-        } else {
-            theme.text
-        }))
-}
-
-fn problem(text: String, theme: Theme) -> Div {
-    div().text_color(theme.danger).child(text)
 }
