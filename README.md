@@ -175,7 +175,7 @@ usrfm is licensed under the [European Union Public Licence v1.2](LICENSE) (EUPL-
 
 The usrfm name and the logo files in [`assets/logo/`](assets/logo) are **not** covered by the EUPL: all rights reserved, see [LICENSES/LicenseRef-usrfm-Brand.txt](LICENSES/LicenseRef-usrfm-Brand.txt). Forks must use their own name and logo.
 
-The icons in [`assets/icons/`](assets/icons) belong to their authors and keep their own licenses (MIT, ISC or Apache-2.0), listed in [REUSE.toml](REUSE.toml). So do the fonts Hack and DejaVu Sans in [`assets/fonts/`](assets/fonts).
+The icons in [`assets/icons/`](assets/icons) belong to their authors and keep their own licenses (MIT, ISC or Apache-2.0), listed in [REUSE.toml](REUSE.toml). So do the fonts Hack and DejaVu Sans in [`assets/fonts/`](assets/fonts). The part of GPUI in [`vendor/`](vendor) is Apache-2.0.
 
 Contributions need a sign-off (`git commit -s`) under the [Developer Certificate of Origin](DCO.md).
 
