@@ -39,10 +39,10 @@ if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; then
 fi
 if [ $fancy = yes ]; then
 	esc=$(printf '\033')
-	reset="$esc[0m" bold="$esc[1m" dim="$esc[2m" red="$esc[31m"
+	reset="${esc}[0m" bold="${esc}[1m" dim="${esc}[2m" red="${esc}[31m"
 	case ${COLORTERM:-} in
-	truecolor | 24bit) green="$esc[38;2;63;209;95m" ;;
-	*) green="$esc[32m" ;;
+	truecolor | 24bit) green="${esc}[38;2;63;209;95m" ;;
+	*) green="${esc}[32m" ;;
 	esac
 else
 	esc='' reset='' bold='' dim='' red='' green=''
