@@ -10,6 +10,7 @@ use gpui::{
     MouseDownEvent, Point, Stateful, WeakEntity, deferred,
 };
 
+use super::server_actions::leaves_home;
 use super::*;
 use crate::custom_menu::BuiltIn;
 use crate::file_ops::{self, Kind, name_of, reason};
@@ -234,7 +235,7 @@ impl Explorer {
 
     /// A key only means the files while nothing else has the focus, like a text field.
     fn run_file_key(&mut self, action: BuiltIn, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(dir) = self.dir().filter(|_| self.focus.is_focused(window)) else {
+        let Some(dir) = self.open_folder().filter(|_| self.focus.is_focused(window)) else {
             return cx.propagate();
         };
         let paths = match action {
@@ -259,7 +260,7 @@ impl Explorer {
         match action {
             BuiltIn::Paste => {
                 let target = match paths {
-                    [folder] if folder.is_dir() => folder,
+                    [folder] if self.is_folder(folder) => folder,
                     _ => dir,
                 };
                 self.paste(target.to_path_buf(), window, cx);
@@ -267,6 +268,9 @@ impl Explorer {
             BuiltIn::Copy | BuiltIn::Cut if !paths.is_empty() => {
                 let cut = action == BuiltIn::Cut;
                 operations.update(cx, |all, cx| all.set_clip(paths.to_vec(), cut, cx));
+            }
+            BuiltIn::Trash if paths.iter().any(|path| is_address(path)) => {
+                self.ask_to_delete(paths.to_vec(), window, cx);
             }
             BuiltIn::Trash if !paths.is_empty() => {
                 self.work.select.extend(self.neighbor());
@@ -309,7 +313,7 @@ impl Explorer {
     }
 
     /// The file to select when the selected ones are gone.
-    fn neighbor(&self) -> Option<PathBuf> {
+    pub(super) fn neighbor(&self) -> Option<PathBuf> {
         let last = *self.selected.last()?;
         let first = *self.selected.first()?;
         let rest = (last + 1..self.shown.len()).chain((0..first).rev());
@@ -329,6 +333,9 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let id = window.window_handle().window_id();
+        if is_address(&dir) {
+            return self.make_on_server(name, content, dir, window, cx);
+        }
         let made = cx.background_spawn(async move {
             let path = file_ops::create(&dir, name, content)?;
             Ok::<_, std::io::Error>((file_ops::made(&path), path))
@@ -352,8 +359,9 @@ impl Explorer {
     }
 
     fn files_changed(&mut self, event: &Finished, window: &mut Window, cx: &mut Context<Self>) {
+        self.server_work_done(event, window, cx);
         let shows = |this: &Self, dir: &Path| {
-            this.dir().is_some_and(|open| open == dir) || this.is_expanded(dir)
+            this.open_folder().is_some_and(|open| open == dir) || this.is_expanded(dir)
         };
         if event.window == window.window_handle().window_id() {
             let results = event.results.iter();
@@ -468,6 +476,10 @@ impl Explorer {
         rename.is_busy = true;
         let (from, is_dir) = (rename.path.clone(), rename.is_dir);
         let renamed = cx.background_spawn(async move {
+            if is_address(&from) {
+                let to = smol::unblock(move || server_actions::rename(&from, &name)).await?;
+                return Ok((None, to));
+            }
             let to = file_ops::rename(&from, std::ffi::OsStr::new(&name));
             to.map(|to| (file_ops::moved(&from, &to), to))
         });
@@ -521,6 +533,11 @@ impl Explorer {
         if self.work.rename.as_ref().is_some_and(|r| !is_shown(r)) {
             cx.defer_in(window, |this, window, cx| this.end_rename(window, cx));
         }
+    }
+
+    /// Names something new as soon as it is listed.
+    pub(super) fn name_next(&mut self, path: PathBuf) {
+        self.work.rename_next = Some(path);
     }
 
     pub(super) fn is_renaming(&self) -> bool {
@@ -616,6 +633,10 @@ impl Explorer {
             // Outside of the window the system goes on, so other programs can take the files.
             .external_drag_payload(|dragged: &DraggedFiles, _, _| {
                 let paths = dragged.paths.get()?.iter();
+                // Other programs do not know what to do with an address.
+                if paths.clone().any(|path| is_address(path)) {
+                    return None;
+                }
                 let files = paths.map(|path| (path.clone(), path.is_dir()));
                 Some(ExternalDragPayload::Files(FileDragPaths::new(files)))
             })
@@ -666,7 +687,8 @@ impl Explorer {
 
     /// The files would go into the open folder itself.
     pub(super) fn is_page_target(&self, cx: &gpui::App) -> bool {
-        self.dir().is_some_and(|dir| self.is_drop_target(&dir, cx))
+        self.open_folder()
+            .is_some_and(|dir| self.is_drop_target(&dir, cx))
     }
 
     fn dragged(&mut self, paths: Rc<[PathBuf]>, at: Point<Pixels>, is_external: bool, copy: bool) {
@@ -692,7 +714,7 @@ impl Explorer {
         };
         let is_folder = |path: &PathBuf| {
             let mut entries = self.entries.iter();
-            entries.any(|entry| entry.is_dir && entry.path == *path)
+            entries.any(|entry| entry.is_dir && entry.path == *path && !is_address(path))
         };
         // What other programs drag is looked at after the drop.
         let pins = matches!(self.work.over, Some(Spot::Sidebar))
@@ -708,6 +730,8 @@ impl Explorer {
         drag.target = None;
         drag.problem = None;
         if let Some(target) = target {
+            // Between this computer and a server, or two servers, the originals always stay.
+            drag.copy |= drag.paths.iter().any(|path| leaves_home(path, &target));
             let into_itself = drag.paths.iter().any(|path| target.starts_with(path));
             let stays = drag.paths.iter().all(|path| path.parent() == Some(&target));
             if into_itself && !stays {
@@ -721,7 +745,7 @@ impl Explorer {
 
     /// The folder in the list below the mouse, or the one around the file there.
     fn folder_at(&self, at: Point<Pixels>) -> Option<PathBuf> {
-        let open = self.dir().filter(|_| self.error.is_none())?;
+        let open = self.open_folder().filter(|_| self.error.is_none())?;
         let list = self.scroll.0.borrow().base_handle.bounds();
         let has_list = self.view != View::Gallery && !self.shown.is_empty();
         let row = Some(at).filter(|at| has_list && list.contains(at));

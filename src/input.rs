@@ -177,6 +177,17 @@ impl Input {
         self
     }
 
+    /// For passwords.
+    pub fn secret(mut self) -> Self {
+        self.masked = true;
+        self
+    }
+
+    pub fn set_placeholder(&mut self, text: &'static str, cx: &mut Context<Self>) {
+        self.placeholder = text.into();
+        cx.notify();
+    }
+
     /// Replaces everything, for example with a suggestion.
     pub fn set_text(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.text = text.into();
@@ -278,6 +289,10 @@ impl Input {
 
     /// The start of the word before `offset`.
     fn previous_word(&self, offset: usize) -> usize {
+        // Nothing may tell where the words of a password are.
+        if self.masked {
+            return 0;
+        }
         let mut words = self.text.split_word_bound_indices().rev();
         words
             .find(|(ix, part)| *ix < offset && is_word(part))
@@ -286,6 +301,9 @@ impl Input {
 
     /// The end of the word after `offset`.
     fn next_word(&self, offset: usize) -> usize {
+        if self.masked {
+            return self.text.len();
+        }
         self.text
             .split_word_bound_indices()
             .filter(|(_, part)| is_word(part))
@@ -296,6 +314,9 @@ impl Input {
 
     /// The word, or the space or sign between words, that covers `offset`.
     fn word_at(&self, offset: usize) -> Range<usize> {
+        if self.masked {
+            return 0..self.text.len();
+        }
         let mut words = self.text.split_word_bound_indices().rev();
         words
             .find(|(ix, _)| *ix <= offset)
@@ -303,7 +324,7 @@ impl Input {
     }
 
     /// What is drawn for the text. A file name can hold line breaks, but GPUI cannot draw them.
-    /// Offsets stay the same.
+    /// Offsets stay the same, except in a secret, see `drawn_offset`.
     fn shown(&self) -> SharedString {
         if self.masked {
             DOT.repeat(self.text.graphemes(true).count()).into()
@@ -572,6 +593,9 @@ impl EntityInputHandler for Input {
     ) -> Option<String> {
         let range = self.utf16_to_bytes(&range);
         actual_range.replace(self.to_utf16(&range));
+        if self.masked {
+            return Some("*".repeat(utf16_len(&self.text[range])));
+        }
         Some(self.text[range].to_string())
     }
 

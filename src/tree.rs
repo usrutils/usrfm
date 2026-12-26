@@ -34,7 +34,12 @@ impl Explorer {
         let read = self.read;
         let result = cx.background_spawn({
             let path = path.clone();
-            async move { listing::read(&path) }
+            async move {
+                if is_address(&path) {
+                    return smol::unblock(move || server_actions::read(&path)).await;
+                }
+                listing::read(&path)
+            }
         });
         cx.spawn(async move |this, cx| {
             let result = result.await;
@@ -110,6 +115,9 @@ impl Explorer {
             return;
         }
         let missing = |entry: &&Entry| {
+            if is_address(&entry.path) {
+                return false;
+            }
             let known = self.facts.get(&entry.path).copied().unwrap_or_default();
             if entry.is_dir {
                 items && known.items.is_none()

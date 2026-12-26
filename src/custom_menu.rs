@@ -417,6 +417,11 @@ pub struct State {
     pub can_open_as_root: bool,
     /// Sets the check mark of `TogglePreviewPane`.
     pub pane_shown: bool,
+    /// Something that was clicked is on a server, so it cannot be looked at here, and nothing that
+    /// needs a local file is offered. The two others say what it is.
+    pub on_server: bool,
+    pub has_folders: bool,
+    pub has_files: bool,
     /// Shortcuts as shown on the right.
     pub keys: Vec<(BuiltIn, SharedString)>,
     /// Shown, but not possible at the moment.
@@ -896,7 +901,10 @@ pub fn items(
     on_built_in: OnBuiltIn,
     on_error: OnError,
 ) -> Vec<Item> {
-    let absolute = |path: &Path| std::path::absolute(path).unwrap_or_else(|_| path.into());
+    let absolute = |path: &Path| match std::path::absolute(path) {
+        Ok(full) if !crate::remote::is_address(path) => full,
+        _ => path.into(),
+    };
     let dir = absolute(dir);
     let empty = paths.is_empty();
     let paths = if empty {
@@ -910,6 +918,9 @@ pub fn items(
         empty,
         kinds: OnceCell::new(),
     };
+    if state.on_server && !empty {
+        target.kinds.set((state.has_files, state.has_folders)).ok();
+    }
     build(nodes, &target, state, &on_built_in, &on_error)
 }
 
@@ -931,6 +942,7 @@ fn build(
             ..
         }) if !crate::parts::has_entry(*action) => None,
         Node::Entry(entry) if !target.fits(entry) => None,
+        Node::Entry(entry) if state.on_server && needs_local_file(&entry.run) => None,
         Node::Entry(entry)
             if entry.run == Run::BuiltIn(BuiltIn::OpenAsRoot) && !state.can_open_as_root =>
         {
@@ -939,13 +951,37 @@ fn build(
         Node::Entry(entry) => Some(match &entry.run {
             Run::BuiltIn(BuiltIn::Separator) => Item::Separator,
             Run::BuiltIn(action) => {
-                let name = built_in_name(&entry.name, &target.paths);
+                let name = match action {
+                    // There is no trash on servers.
+                    BuiltIn::Trash if state.on_server => "Delete…".into(),
+                    _ => built_in_name(&entry.name, &target.paths),
+                };
                 built_in(*action, name, entry.icon, state, on_built_in.clone())
             }
             Run::Command(_) | Run::Script(_) => program(entry, target, on_error.clone()),
         }),
     };
     menu::tidy(nodes.iter().filter_map(item).collect())
+}
+
+fn needs_local_file(run: &Run) -> bool {
+    match run {
+        Run::Command(_) | Run::Script(_) => true,
+        Run::BuiltIn(action) => matches!(
+            action,
+            BuiltIn::OpenInTerminal
+                | BuiltIn::OpenAsRoot
+                | BuiltIn::Preview
+                | BuiltIn::TogglePreviewPane
+                | BuiltIn::Properties
+                | BuiltIn::Send
+                | BuiltIn::Receive
+                | BuiltIn::ExtractHere
+                | BuiltIn::ExtractToFolder
+                | BuiltIn::ExtractTo
+                | BuiltIn::Compress
+        ),
+    }
 }
 
 /// Fills in the name of the archive.

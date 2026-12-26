@@ -295,7 +295,7 @@ fn shows_what_cannot_be_opened(cx: &mut TestAppContext) {
     let dir = Dir::new(&[("1-a.toml", "one"), ("2-gone.toml", "gone")]);
     dir.add(
         "3-server.toml",
-        "name = \"Server\"\nurl = \"sftp://host\"\n",
+        "name = \"Server\"\nurl = \"gopher://host\"\n",
     );
     let (view, cx) = open(&dir, Page::Computer, cx);
     let problems = |cx: &mut VisualTestContext| {

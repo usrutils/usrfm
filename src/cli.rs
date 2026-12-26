@@ -14,7 +14,8 @@ A file manager.
 
 Usage: usrfm [OPTION] [PATH]
 
-  PATH              Open this folder, or the folder of this file with the file selected
+  PATH              Open this folder, or the folder of this file with the file selected.
+                    An address such as sftp://name@host/folder opens a server
 
 Options:
       --settings    Open the settings
@@ -116,6 +117,7 @@ mod tests {
         let open = |path: &str| Ok(Command::Open(Some(path.into())));
         assert_eq!(read(&[]), Ok(Command::Open(None)));
         assert_eq!(read(&["/tmp"]), open("/tmp"));
+        assert_eq!(read(&["sftp://host/a"]), open("sftp://host/a"));
         assert_eq!(read(&["--", "--help"]), open("--help"));
         assert_eq!(read(&["--settings"]), Ok(Command::Settings));
         assert_eq!(read(&["--paths"]), Ok(Command::Paths));

@@ -104,7 +104,8 @@ pub fn is_hidden(item: &fs::DirEntry) -> bool {
     item.file_name().as_encoded_bytes().starts_with(b".")
 }
 
-fn compare(a: &Entry, b: &Entry) -> Ordering {
+/// Folders first, then by name.
+pub fn compare(a: &Entry, b: &Entry) -> Ordering {
     let key = |e: &Entry| e.name.to_string_lossy().to_lowercase();
     b.is_dir
         .cmp(&a.is_dir)

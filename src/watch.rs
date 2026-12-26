@@ -86,7 +86,8 @@ impl Explorer {
 
     /// Watches what is on screen, and nothing else.
     pub(super) fn watch_folders(&mut self, cx: &mut Context<Self>) {
-        let mut wanted: HashSet<PathBuf> = self.expanded.keys().cloned().collect();
+        let expanded = self.expanded.keys().filter(|path| !is_address(path));
+        let mut wanted: HashSet<PathBuf> = expanded.cloned().collect();
         wanted.extend(self.dir());
         if wanted == self.watch.watched {
             return;

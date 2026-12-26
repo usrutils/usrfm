@@ -40,10 +40,14 @@ mod plugin_question;
 mod plugins;
 mod preview;
 mod properties;
+mod remote;
 mod report;
 #[cfg(target_os = "linux")]
 mod resident;
 mod root;
+mod server_files;
+mod server_panel;
+mod server_question;
 mod settings;
 mod settings_page;
 mod sidebar_files;
@@ -71,6 +75,7 @@ fn main() {
     }
     let mut select = None;
     let start = match command.clone() {
+        cli::Command::Open(Some(path)) if remote::is_address(&path) => Some(Page::Remote(path)),
         cli::Command::Open(Some(path)) => {
             let path = std::path::absolute(&path).unwrap_or(path);
             // The window explains every other error.
@@ -103,6 +108,7 @@ fn main() {
     }
     if let Some(paths) = paths::Paths::of_user() {
         report::catch_crashes(report::folder(&paths.state));
+        remote::start(&paths);
     }
 
     gpui_platform::application().run(move |cx: &mut App| {

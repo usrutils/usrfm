@@ -510,6 +510,11 @@ impl Explorer {
                 Icon::Folder
             };
             let message = self.message(icon, error.clone(), theme.text, theme, cx);
+            if matches!(self.page, Page::Remote(_)) {
+                return message
+                    .children(self.server_help(theme, cx))
+                    .into_any_element();
+            }
             if !self.is_locked || !crate::root::is_possible() {
                 return message.into_any_element();
             }
@@ -524,7 +529,10 @@ impl Explorer {
         }
         if self.shown.is_empty() {
             let text = match (self.loading, self.hidden) {
-                (true, _) => return div().flex_1().into_any_element(),
+                (true, _) => match self.connecting() {
+                    Some(text) => text,
+                    None => return div().flex_1().into_any_element(),
+                },
                 _ if self.search.as_ref().is_some_and(|search| search.running) => {
                     "Searching".into()
                 }
@@ -1083,7 +1091,7 @@ impl Explorer {
     // Grid and gallery
 
     fn picture(&mut self, path: &Path, side: Side, cx: &mut Context<Self>) -> Option<PathBuf> {
-        if self.thumbs.is_none() || !can_preview(path) {
+        if self.thumbs.is_none() || is_address(path) || !can_preview(path) {
             return None;
         }
         let key = (path.to_path_buf(), side);
@@ -1341,9 +1349,8 @@ impl Explorer {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Option<impl IntoElement + use<>> {
-        let Page::Folder(dir) = &self.page else {
-            return None;
-        };
+        let dir = &self.open_folder()?;
+        let on_server = is_address(dir);
         // The disk with the longest matching path is the one that holds the folder.
         let disk = self
             .disks
@@ -1375,8 +1382,9 @@ impl Explorer {
                 .text_color(theme.muted)
                 .child(div().flex_1().min_w_0().truncate().child(self.summary()))
                 .children(disk)
+                .children(self.server_note(theme))
                 .child(self.view_switch(theme, cx))
-                .when(parts::is_on(Part::Previews), |bar| {
+                .when(!on_server && parts::is_on(Part::Previews), |bar| {
                     bar.child(self.pane_button(theme, cx))
                 }),
         )
@@ -1392,6 +1400,10 @@ impl Explorer {
             };
         }
         if self.loading {
+            return String::new();
+        }
+        // Nobody knows what is in there.
+        if self.error.is_some() && matches!(self.page, Page::Remote(_)) {
             return String::new();
         }
         if !self.selected.is_empty() {
@@ -1418,6 +1430,7 @@ impl Explorer {
         if hidden > 0 {
             text += &format!(", {hidden} hidden");
         }
+        text += &self.left_out();
         text
     }
 
@@ -1463,7 +1476,7 @@ impl Explorer {
     /// Changes how the open folder is shown, and the others too if the settings say so.
     pub(super) fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
         match (&self.page, self.settings.view_per_folder) {
-            (Page::Folder(dir), true) => {
+            (Page::Folder(dir) | Page::Remote(dir), true) => {
                 let dir = dir.clone();
                 let own = (view != self.settings.view).then_some(view);
                 if let Some(overrides) = self.overrides()
@@ -1472,7 +1485,9 @@ impl Explorer {
                     self.report(format!("Cannot remember the view: {error}"), cx);
                 }
             }
-            (Page::Folder(_), false) => self.change_now(|settings| settings.view = view, cx),
+            (Page::Folder(_) | Page::Remote(_), false) => {
+                self.change_now(|settings| settings.view = view, cx)
+            }
             _ => return,
         }
         self.use_view(view, cx);
@@ -1494,7 +1509,7 @@ impl Explorer {
     pub(super) fn choose_view(&mut self, cx: &mut Context<Self>) {
         let mut view = self.settings.view;
         if self.settings.view_per_folder
-            && let Page::Folder(dir) = self.page.clone()
+            && let Some(dir) = self.open_folder()
             && let Some(own) = self.overrides().and_then(|overrides| overrides.view(&dir))
         {
             view = own;

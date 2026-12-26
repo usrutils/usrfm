@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde::Deserialize;
-use serde::de::IgnoredAny;
 use toml_edit::DocumentMut;
 
 use crate::custom_menu::{has_extension, shown_name, sort_key};
@@ -23,6 +22,8 @@ use crate::menu_files::{
     check_file_name, number, remove_key, rename_all, rename_free, set, slug, sorted_names,
     write_whole,
 };
+use crate::remote::Server;
+use crate::server_files;
 use crate::theme::COLORS;
 
 /// More files than this are not a sidebar.
@@ -43,6 +44,7 @@ type Result<T> = std::result::Result<T, String>;
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
     Folder(PathBuf),
+    Server(Box<Server>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,8 +72,17 @@ pub struct Item {
 
 impl Item {
     pub fn path(&self) -> Option<&Path> {
-        let Target::Folder(path) = &self.entry.as_ref().ok()?.target;
-        Some(path)
+        match &self.entry.as_ref().ok()?.target {
+            Target::Folder(path) => Some(path),
+            Target::Server(_) => None,
+        }
+    }
+
+    pub fn server(&self) -> Option<&Server> {
+        match &self.entry.as_ref().ok()?.target {
+            Target::Folder(_) => None,
+            Target::Server(server) => Some(server),
+        }
     }
 
     /// The folder of the category it is in.
@@ -133,12 +144,18 @@ impl Files {
 // The files
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct EntryFile {
     name: Option<String>,
     path: Option<String>,
-    /// Reserved for connections to servers.
-    url: Option<IgnoredAny>,
+    /// The address of a server, instead of `path`. The rest is explained in `server_files`.
+    url: Option<String>,
+    sign_in: Option<String>,
+    key_file: Option<String>,
+    endpoint: Option<String>,
+    region: Option<String>,
+    access_key: Option<String>,
+    path_style: Option<bool>,
     icon: Option<String>,
     color: Option<String>,
 }
@@ -169,17 +186,30 @@ fn default_name(file: &str) -> &str {
 pub fn parse(file: &str, text: &str, home: Option<&Path>) -> Result<Entry> {
     let entry: EntryFile =
         toml_edit::de::from_str(text).map_err(|error| error.message().to_string())?;
-    if entry.url.is_some() {
-        return Err("this version of usrfm cannot open a “url”".into());
-    }
-    let path = entry.path.ok_or("has no path")?;
+    let fields = server_files::Fields {
+        sign_in: entry.sign_in,
+        key_file: entry.key_file,
+        endpoint: entry.endpoint,
+        region: entry.region,
+        access_key: entry.access_key,
+        path_style: entry.path_style,
+    };
+    let target = match (entry.path, entry.url) {
+        (Some(_), Some(_)) => return Err("has a “path” and a “url”, but only one can count".into()),
+        (None, Some(url)) => Target::Server(Box::new(server_files::read(&url, fields)?)),
+        (Some(_), None) if !fields.is_empty() => {
+            return Err("has a “path” together with settings for servers".into());
+        }
+        (Some(path), None) => Target::Folder(full_path(&path, home)?),
+        (None, None) => return Err("has no path".into()),
+    };
     let color = |name: String| {
         let color = COLORS.into_iter().find(|color| *color == name);
         color.ok_or_else(|| format!("unknown color “{name}”"))
     };
     Ok(Entry {
         name: own_name(entry.name).unwrap_or_else(|| default_name(file).into()),
-        target: Target::Folder(full_path(&path, home)?),
+        target,
         icon: entry.icon.map(find_icon).transpose()?,
         color: entry.color.map(color).transpose()?,
     })
@@ -249,9 +279,19 @@ fn write(
         set(document.as_table_mut(), "name", new.name.as_str().into());
     }
     if old.is_none_or(|old| old.target != new.target) {
-        let Target::Folder(path) = &new.target;
-        let path = short_path(path, home)?;
-        set(document.as_table_mut(), "path", path.into());
+        match &new.target {
+            Target::Folder(path) => {
+                let path = short_path(path, home)?;
+                set(document.as_table_mut(), "path", path.into());
+            }
+            Target::Server(server) => {
+                let old = old.and_then(|old| match &old.target {
+                    Target::Server(server) => Some(&**server),
+                    Target::Folder(_) => None,
+                });
+                server_files::write(&mut document, old, server);
+            }
+        }
     }
     let icon = new.icon.map(Icon::name);
     if old.is_none_or(|old| old.icon != new.icon) {
@@ -502,9 +542,13 @@ impl Folder {
         let text = write(&name, "", None, entry, self.home.as_deref())?;
         let names = self.entries(category)?;
         let name = free_name(&name, 0, &names);
+        let header = match entry.target {
+            Target::Folder(_) => HEADER,
+            Target::Server(_) => server_files::HEADER,
+        };
         write_whole(
             &dir.join(&name),
-            &(HEADER.to_string() + &text),
+            &(header.to_string() + &text),
             None,
             rename_free,
         )

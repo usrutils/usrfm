@@ -357,3 +357,25 @@ fn keeps_line_breaks_of_a_file_name(cx: &mut TestAppContext) {
     field.keys("x");
     assert_eq!(field.state(), "a\nx|b");
 }
+
+#[gpui::test]
+fn a_secret_is_only_drawn_as_dots(cx: &mut TestAppContext) {
+    let mut field = Field::new("", cx);
+    field.update(|input, _, cx| {
+        input.set_masked(true, cx);
+    });
+    field.cx.simulate_input("ä b€d");
+    let drawn = field.update(|input, _, _| input.line.as_ref().unwrap().text.to_string());
+    assert_eq!(drawn, "•••••");
+    // One click is between two characters, two select everything.
+    field.click(2 * DOT.len(), 1, Modifiers::default());
+    assert_eq!(field.state(), "ä |b€d");
+    field.click(2 * DOT.len(), 2, Modifiers::default());
+    assert_eq!(field.state(), "[ä b€d]");
+    // It cannot be taken away.
+    field.keys("ctrl-c ctrl-x");
+    assert_eq!(field.state(), "[ä b€d]");
+    assert!(field.cx.read_from_clipboard().is_none());
+    field.keys("ctrl-left ctrl-right backspace");
+    assert_eq!(field.state(), "ä b€|");
+}

@@ -173,15 +173,10 @@ impl Explorer {
                     )
                     .child(self.path_bar(theme, window, cx))
                     .child(
-                        self.tool(
-                            "search",
-                            Icon::Search,
-                            matches!(self.page, Page::Folder(_)),
-                            theme,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_search(&StartSearch, window, cx);
-                        })),
+                        self.tool("search", Icon::Search, self.open_folder().is_some(), theme)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_search(&StartSearch, window, cx);
+                            })),
                     )
                     .child(self.tool("hidden", eye, true, theme).on_click(cx.listener(
                         |this, _, window, cx| {
@@ -280,6 +275,7 @@ impl Explorer {
         let crumbs = match &self.page {
             Page::Computer => vec![("My PC".into(), Page::Computer)],
             Page::Settings => vec![("Settings".into(), Page::Settings)],
+            Page::Remote(dir) => self.server_crumbs(dir),
             Page::Folder(dir) => {
                 let home = std::env::home_dir();
                 let name = match self.settings.appearance.home {
@@ -313,7 +309,7 @@ impl Explorer {
                 bar = bar.child(div().text_color(theme.muted).child("/"));
             }
             let taker = match &page {
-                Page::Folder(path) => {
+                Page::Folder(path) | Page::Remote(path) => {
                     let is_target = ix != last && self.is_drop_target(path, cx);
                     self.takes_files(div(), Spot::Folder(path.clone()), cx)
                         .when(is_target, |crumb| {

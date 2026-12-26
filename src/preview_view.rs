@@ -213,7 +213,7 @@ impl Explorer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !parts::is_on(Part::Previews) {
+        if matches!(self.page, Page::Remote(_)) || !parts::is_on(Part::Previews) {
             return;
         }
         if !self.has_preview_pane() && self.pane_room().is_none() {
@@ -484,7 +484,10 @@ impl Explorer {
     }
 
     pub(super) fn open_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shown.is_empty() || !parts::is_on(Part::Previews) {
+        if self.shown.is_empty()
+            || matches!(self.page, Page::Remote(_))
+            || !parts::is_on(Part::Previews)
+        {
             return;
         }
         if self.selected_entry().is_none() {

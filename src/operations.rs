@@ -18,8 +18,10 @@ use crate::file_ops::{
     self, Change, Choice, Conflict, Event, Handle, Item, Job, Kind, Problem, Progress, name_of,
 };
 use crate::format;
+use crate::remote::{is_address, transfer};
 use crate::wormhole_panel::Speed;
 
+const ON_SERVER: &str = "Changes on a server cannot be undone";
 const UNDO_STEPS: usize = 50;
 /// Shorter operations do not show up at all.
 const SHOW_AFTER: Duration = Duration::from_millis(400);
@@ -67,9 +69,15 @@ struct Step {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Work {
-    Transfer { cut: bool },
+    Transfer {
+        cut: bool,
+    },
     Trash,
     Undo,
+    /// Something on a server changes.
+    Server,
+    /// A changed file goes back to its server.
+    Upload,
 }
 
 struct Clip {
@@ -89,6 +97,8 @@ pub struct Clipped {
 
 /// The files changed. Windows that show one of the folders read it again.
 pub struct Finished {
+    /// Of the operation. 0 for a step that was done without one.
+    pub id: usize,
     pub window: WindowId,
     pub folders: Vec<PathBuf>,
     /// The new files, to select them.
@@ -96,6 +106,13 @@ pub struct Finished {
 }
 
 impl EventEmitter<Finished> for Operations {}
+
+impl Running {
+    /// Whether it puts a changed file back on its server.
+    pub fn is_upload(&self) -> bool {
+        self.work == Work::Upload
+    }
+}
 
 struct Shared(Entity<Operations>);
 
@@ -203,15 +220,62 @@ impl Operations {
             let to = dir.join(from.file_name().unwrap_or_default());
             Item { from, to }
         };
-        let job = Job::Transfer(kind, paths.into_iter().map(item).collect());
+        let on_server = is_address(dir) || paths.iter().any(|path| is_address(path));
+        let items = paths.into_iter().map(item).collect();
+        if on_server {
+            let started = transfer::start(transfer::Task::Transfer(kind, items));
+            self.begin(Work::Server, title, started, folders, window, cx);
+            return;
+        }
         let cut = kind == Kind::Move;
-        self.begin(Work::Transfer { cut }, title, job, folders, window, cx);
+        let started = file_ops::start(Job::Transfer(kind, items));
+        self.begin(Work::Transfer { cut }, title, started, folders, window, cx);
+    }
+
+    /// Deletes files on servers for ever. The user has been asked.
+    pub fn delete(&mut self, paths: Vec<PathBuf>, window: WindowId, cx: &mut Context<Self>) {
+        let title = format!("Deleting {}", describe(&paths));
+        let folders = parents(&paths);
+        let started = transfer::start(transfer::Task::Delete(paths));
+        self.begin(Work::Server, title, started, folders, window, cx);
+    }
+
+    /// Copies a file from a server to `to`, to open it there. Returns the id of the operation.
+    pub fn fetch(
+        &mut self,
+        from: PathBuf,
+        to: PathBuf,
+        window: WindowId,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let title = format!("Opening “{}”", name_of(&from));
+        let items = vec![Item { from, to }];
+        let started = transfer::start(transfer::Task::Transfer(Kind::Copy, items));
+        self.begin(Work::Undo, title, started, Vec::new(), window, cx)
+    }
+
+    /// Puts a changed file back on its server. Returns the id of the operation.
+    pub fn upload(
+        &mut self,
+        file: &crate::remote::opened::Opened,
+        window: WindowId,
+        cx: &mut Context<Self>,
+    ) -> usize {
+        let title = format!("Uploading “{}”", name_of(&file.address));
+        let folders = parents(std::slice::from_ref(&file.address));
+        let started = transfer::start(transfer::Task::Upload {
+            from: file.path.clone(),
+            to: file.address.clone(),
+            opened: file.server.clone(),
+        });
+        self.begin(Work::Upload, title, started, folders, window, cx)
     }
 
     pub fn trash(&mut self, paths: Vec<PathBuf>, window: WindowId, cx: &mut Context<Self>) {
         let title = format!("Moving {} to the trash", describe(&paths));
         let folders = parents(&paths);
-        self.begin(Work::Trash, title, Job::Trash(paths), folders, window, cx);
+        let started = file_ops::start(Job::Trash(paths));
+        self.begin(Work::Trash, title, started, folders, window, cx);
     }
 
     /// Takes back the last step. The error is for the user.
@@ -231,8 +295,8 @@ impl Operations {
             Change::Trashed(kept) => vec![kept.original.clone()],
         });
         let folders = parents(&paths.collect::<Vec<_>>());
-        let job = Job::Undo(step.changes);
-        self.begin(Work::Undo, "Undoing".into(), job, folders, window, cx);
+        let started = file_ops::start(Job::Undo(step.changes));
+        self.begin(Work::Undo, "Undoing".into(), started, folders, window, cx);
         step.note.map_or(Ok(()), Err)
     }
 
@@ -246,8 +310,11 @@ impl Operations {
     ) {
         if let Some(change) = change {
             self.remember(vec![change], None);
+        } else if is_address(&path) {
+            self.remember(Vec::new(), Some(ON_SERVER.into()));
         }
         cx.emit(Finished {
+            id: 0,
             window,
             folders: parents(std::slice::from_ref(&path)),
             results: vec![path],
@@ -269,16 +336,16 @@ impl Operations {
         &mut self,
         work: Work,
         title: String,
-        job: Job,
+        started: std::io::Result<Handle>,
         mut folders: Vec<PathBuf>,
         window: WindowId,
         cx: &mut Context<Self>,
-    ) {
+    ) -> usize {
         folders.sort();
         folders.dedup();
         self.count += 1;
         let id = self.count;
-        let handle = match file_ops::start(job) {
+        let handle = match started {
             Ok(handle) => handle,
             Err(error) => {
                 let problem = Problem {
@@ -291,7 +358,8 @@ impl Operations {
                     title: title.into(),
                     problems: vec![problem],
                 });
-                return cx.notify();
+                cx.notify();
+                return id;
             }
         };
         let events = handle.events.clone();
@@ -329,6 +397,7 @@ impl Operations {
         })
         .detach();
         cx.notify();
+        id
     }
 
     fn find(&mut self, id: usize) -> Option<&mut Running> {
@@ -366,6 +435,13 @@ impl Operations {
                     (Work::Transfer { .. }, replaced @ 2..) => {
                         Some(format!("{replaced} replaced files cannot be brought back"))
                     }
+                    (Work::Server | Work::Upload, _) if report.changes.is_empty() => {
+                        Some(ON_SERVER.into())
+                    }
+                    (Work::Server, 1) => Some("One replaced file cannot be brought back".into()),
+                    (Work::Server, replaced @ 2..) => {
+                        Some(format!("{replaced} replaced files cannot be brought back"))
+                    }
                     _ => None,
                 };
                 if running.work != Work::Undo {
@@ -374,6 +450,7 @@ impl Operations {
                 let mut folders = running.folders;
                 folders.extend(parents(&report.results));
                 cx.emit(Finished {
+                    id,
                     window: running.window,
                     folders,
                     results: report.results,
@@ -496,6 +573,9 @@ fn write_links(paths: &[PathBuf]) -> String {
 }
 
 fn write_link(path: &Path) -> String {
+    if is_address(path) {
+        return path.display().to_string();
+    }
     let mut link = String::from("file://");
     if cfg!(windows) {
         link.push('/');

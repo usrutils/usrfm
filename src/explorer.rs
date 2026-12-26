@@ -33,6 +33,7 @@ use crate::overrides::Overrides;
 use crate::path_dialog::{PathDialog, PathDialogEvent, Wanted};
 use crate::paths::Paths;
 use crate::places::{Disk, Place, disks, user_folders};
+use crate::remote::is_address;
 use crate::root;
 use crate::settings::{self, Settings, StartPage, View};
 use crate::settings_page::{self, Slider};
@@ -41,6 +42,7 @@ use crate::theme::{self, SANS, Theme};
 use crate::thumbs::Thumbs;
 use crate::typing::Typing;
 use crate::wormhole_panel::WormholePanel;
+use server_page::Servers;
 
 /// Binds the keys of the settings. Text fields and menus keep their own keys.
 fn bind_keys(keymap: &settings::Keymap, cx: &mut gpui::App) -> Vec<String> {
@@ -60,6 +62,8 @@ const FAR_DOWN: isize = isize::MAX / 2;
 pub enum Page {
     Computer,
     Folder(PathBuf),
+    /// A folder on a server, with its address.
+    Remote(PathBuf),
     Settings,
 }
 
@@ -130,6 +134,7 @@ pub struct Explorer {
     menu_nodes: Vec<Node>,
     /// Own categories and folders in the sidebar.
     pub own: OwnSidebar,
+    servers: Servers,
     wormhole: Option<(Entity<WormholePanel>, Subscription)>,
     previews: Previews,
     work: Work,
@@ -237,6 +242,7 @@ impl Explorer {
             menu: None,
             menu_nodes: Vec::new(),
             own: OwnSidebar::new(paths.as_ref()),
+            servers: Servers::new(cx),
             wormhole: None,
             previews: Previews::new(cx),
             work: Work::new(window, cx),
@@ -354,6 +360,9 @@ impl Explorer {
         self.forget_pictures();
         self.stop_sizes
             .store(true, std::sync::atomic::Ordering::Relaxed);
+        if let Page::Remote(dir) = self.page.clone() {
+            return self.read_remote(dir, cx);
+        }
         let Page::Folder(dir) = self.page.clone() else {
             self.loading = false;
             return;
@@ -454,6 +463,10 @@ impl Explorer {
                 Some(parent) => Page::Folder(parent.to_path_buf()),
                 None => Page::Computer,
             }),
+            Page::Remote(dir) => {
+                let around = crate::remote::address::parent(dir);
+                Some(around.map_or(Page::Computer, Page::Remote))
+            }
             _ => None,
         }
     }
@@ -480,7 +493,7 @@ impl Explorer {
             return;
         };
         if entry.is_dir {
-            return self.go(Page::Folder(entry.path.clone()), cx);
+            return self.go(Page::of(entry.path.clone()), cx);
         }
         let is_file =
             |ix: &usize| Some(self.entries.get(*self.shown.get(*ix)?)?).filter(|e| !e.is_dir);
@@ -495,6 +508,9 @@ impl Explorer {
     }
 
     fn open_file(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if is_address(path) {
+            return self.open_from_server(path, cx);
+        }
         let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
         let program = extension.and_then(|e| self.settings.open.programs.get(&e).cloned());
         match program.as_deref() {
@@ -579,7 +595,7 @@ impl Explorer {
     fn address_text(&self) -> Option<PathBuf> {
         match &self.page {
             Page::Computer => None,
-            Page::Folder(dir) => Some(dir.clone()),
+            Page::Folder(dir) | Page::Remote(dir) => Some(dir.clone()),
             Page::Settings => Some(self.paths.as_ref()?.settings.clone()),
         }
     }
@@ -644,6 +660,9 @@ impl Explorer {
                 .is_some_and(|old| old.to_string_lossy() == text)
         {
             return self.close_address(window, cx);
+        }
+        if self.go_to_address(&text, &input, window, cx) {
+            return;
         }
         let base = match &self.page {
             Page::Folder(dir) => Some(dir.clone()),
@@ -730,7 +749,10 @@ impl Explorer {
         }
         let stop = Arc::<AtomicBool>::default();
         self.stop_sizes = stop.clone();
-        let is_folder = |ix: &&usize| self.entries[**ix].is_dir;
+        let is_folder = |ix: &&usize| {
+            let entry = &self.entries[**ix];
+            entry.is_dir && !is_address(&entry.path)
+        };
         let folders = self.shown.iter().filter(is_folder);
         let folders: Vec<_> = folders
             .map(|&ix| self.entries[ix].path.clone())
@@ -1019,6 +1041,10 @@ pub mod own_sidebar;
 mod preview_view;
 #[path = "search.rs"]
 mod search;
+#[path = "server_actions.rs"]
+mod server_actions;
+#[path = "server_page.rs"]
+mod server_page;
 #[path = "tree.rs"]
 mod tree;
 #[path = "view.rs"]
@@ -1068,9 +1094,10 @@ impl Render for Explorer {
         }
         self.prepare_preview(window, cx);
         self.continue_rename(window, cx);
+        self.continue_servers(window, cx);
         let page = match self.page {
             Page::Computer => self.computer_page(theme, cx),
-            Page::Folder(_) => {
+            Page::Folder(_) | Page::Remote(_) => {
                 let page = self.folder_page(theme, cx);
                 self.with_preview_pane(page, theme, cx)
             }
@@ -1097,13 +1124,13 @@ impl Render for Explorer {
                     this.receive_files(dir.unwrap_or_default(), window, cx);
                 }))
                 .on_action(cx.listener(|this, _: &NewWindow, _, cx| {
-                    crate::window::open_window(this.dir().map(Page::Folder), cx);
+                    crate::window::open_window(this.open_folder().map(Page::of), cx);
                 }))
                 .on_action(cx.listener(Self::edit_address))
                 .on_action(cx.listener(Self::open_search))
                 .on_key_down(cx.listener(Self::type_to_select))
                 // Elsewhere these keys belong to the controls of the page.
-                .when(matches!(self.page, Page::Folder(_)), |content| {
+                .when(self.open_folder().is_some(), |content| {
                     content
                         .on_action(cx.listener(Self::select_all))
                         .on_action(cx.listener(Self::select_none))
@@ -1271,6 +1298,7 @@ impl Render for Explorer {
                                         .child(crate::widgets::problem(text, theme))
                                 }))
                                 .children(self.plugin_strip(theme, cx))
+                                .children(self.changed_files(theme, window, cx))
                                 .children(self.operations_strip(theme, window, cx))
                                 .children(self.status_bar(theme, cx)),
                         ),
@@ -1286,6 +1314,7 @@ impl Render for Explorer {
             .children(self.above_the_files(theme, window, cx))
             .children(self.archive.as_ref().map(|(panel, _)| panel.clone()))
             .children(self.plugins.dialog())
+            .children(self.servers.panel())
             .children(self.path_dialog.as_ref().map(|(dialog, _)| dialog.clone()));
         frame(content, theme, window)
     }

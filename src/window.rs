@@ -25,6 +25,11 @@ pub fn open_window(start: Option<Page>, cx: &mut App) {
 
 /// With a file selected that is in the folder.
 pub fn open_window_with(start: Option<Page>, select: Option<PathBuf>, cx: &mut App) {
+    // An address from a terminal can be a short one, such as one without the user.
+    let start = start.map(|page| match page {
+        Page::Remote(address) => Page::Remote(crate::remote::full(address)),
+        other => other,
+    });
     let explorer = |window: &mut Window, cx: &mut Context<Explorer>| {
         let mut explorer = Explorer::new(start, Paths::of_user(), window, cx);
         explorer.select_when_read(select);

@@ -35,6 +35,7 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **Address bar:** click it to type or paste a path, or copy the path with its button. `~`, `$HOME`, `${NAME}` and on Windows `%APPDATA%` work too
 - **Sidebar:** sections collapse, and sections and entries can be dragged into another order or hidden
 - **Own places:** add folders and drives to the sidebar and sort them into your own categories
+- **Servers:** SFTP, FTP and S3 storage in the sidebar, with copy, move, rename and delete. Files open as a copy, and usrfm offers to upload your changes. Passwords are kept in the password store of the system
 - **Right-click menu:** open in a terminal or as root (Linux), copy absolute or relative paths, and your own entries
 - **Properties:** permissions, file signature, checksums, image and text facts, and the disk, with export as JSON
 - **Magic Wormhole:** send files to another device with a code or QR code, and receive them
@@ -109,6 +110,17 @@ path = "~/Projects"
 icon = "code"    # optional
 color = "blue"   # optional
 ```
+
+A server has a `url` in place of the `path`. Its password never goes into the file: usrfm asks for it and keeps it in the password store of the system.
+
+```toml
+name = "Home server"
+url = "sftp://me@example.com/srv"
+sign-in = "key"               # "password", "key" or "agent"
+key-file = "~/.ssh/id_ed25519"
+```
+
+S3 storage is `url = "s3://bucket@host"` with `endpoint`, `region`, `access-key` and `path-style`.
 
 ## Right-click menu
 

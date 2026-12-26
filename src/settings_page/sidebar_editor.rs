@@ -123,7 +123,9 @@ fn is_changed(form: &Form, cx: &App) -> bool {
 }
 
 fn shown_path(entry: &Entry) -> String {
-    let Target::Folder(path) = &entry.target;
+    let Target::Folder(path) = &entry.target else {
+        return String::new();
+    };
     let home = std::env::home_dir();
     files::short_path(path, home.as_deref()).unwrap_or_else(|_| path.display().to_string())
 }
@@ -132,6 +134,12 @@ impl Explorer {
     // The form
 
     fn open_sidebar_form(&mut self, subject: Subject, window: &mut Window, cx: &mut Context<Self>) {
+        // Servers have a form of their own.
+        if let Subject::Entry(item) = &subject
+            && item.server().is_some()
+        {
+            return self.edit_server(item, window, cx);
+        }
         let open = &self.settings_view.sidebar.form;
         if open.as_ref().is_some_and(|form| is_changed(form, cx)) {
             return self.form_problem("Save or cancel this first.", cx);
@@ -538,6 +546,8 @@ impl Explorer {
         ));
         let folder = keyboard(button("Add folder", theme), theme)
             .on_click(cx.listener(|this, _, window, cx| this.ask_for_place(None, window, cx)));
+        let server = keyboard(button("Add server", theme), theme)
+            .on_click(cx.listener(|this, _, window, cx| this.add_server(None, window, cx)));
         let header = div()
             .flex()
             .when(narrow, |header| header.flex_col())
@@ -556,6 +566,7 @@ impl Explorer {
                     .flex_none()
                     .gap(px(8.))
                     .child(folder)
+                    .child(server)
                     .child(category),
             );
         let form = self.settings_view.sidebar.form.as_ref();
@@ -725,10 +736,11 @@ impl Explorer {
         for item in self.own.files.items_in(category) {
             let id = entry_id(&item.file);
             if self.settings_view.sidebar.removing.as_ref() == Some(&id) {
-                let text = format!(
-                    "Remove “{}” from the sidebar? The folder itself stays.",
-                    item.name
-                );
+                let stays = match item.server() {
+                    Some(_) => "Its files stay, and its password is forgotten.",
+                    None => "The folder itself stays.",
+                };
+                let text = format!("Remove “{}” from the sidebar? {stays}", item.name);
                 let file = item.file.clone();
                 let remove = move |this: &mut Self, cx: &mut Context<Self>| {
                     this.remove_entry(&file, cx);
@@ -766,6 +778,7 @@ impl Explorer {
         let entry = item.entry.as_ref().ok();
         let color = entry.and_then(|entry| theme.named(entry.color?));
         let path = item.path().map(|path| path.display().to_string());
+        let path = path.or_else(|| item.server().map(crate::server_files::url));
         let note = match (&wrong, path) {
             (Some(wrong), _) if is_broken => wrong.clone(),
             (_, path) => path.unwrap_or_default(),

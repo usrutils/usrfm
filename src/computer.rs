@@ -86,7 +86,10 @@ impl Explorer {
         items
             .filter_map(|item| {
                 let entry = item.entry.as_ref().ok()?;
-                let Target::Folder(path) = &entry.target;
+                // Servers are only in the sidebar.
+                let Target::Folder(path) = &entry.target else {
+                    return None;
+                };
                 let icon = self.icons.draw(self.place_icon(item), 20., theme.accent);
                 Some(self.path_row("pinned", &entry.name, path, true, icon, theme, cx))
             })

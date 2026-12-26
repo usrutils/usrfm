@@ -118,7 +118,7 @@ fn says_what_is_wrong() {
     assert!(error("path = \"/x\"\npth = 1").contains("pth"));
     // Kinds of a newer usrfm stay as they are and keep their name.
     let dir = Dir::new(&[
-        ("1-a.toml", "name = \"Server\"\nurl = \"sftp://host\""),
+        ("1-a.toml", "name = \"Server\"\nurl = \"gopher://host\""),
         ("2-my-box.toml", "= broken"),
         ("3-Bad/category.toml", "icon = \"nope\""),
     ]);

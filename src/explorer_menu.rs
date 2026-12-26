@@ -111,6 +111,9 @@ impl Explorer {
             hidden_shown: self.settings.show_hidden,
             can_open_as_root: crate::root::is_possible(),
             pane_shown: self.has_preview_pane(),
+            on_server: false,
+            has_folders: false,
+            has_files: false,
             keys: [
                 key(BuiltIn::Open, "open"),
                 key(BuiltIn::OpenInTerminal, "terminal"),
@@ -143,6 +146,13 @@ impl Explorer {
         let weak = cx.weak_entity();
         let report = weak.clone();
         let target = (paths.clone(), dir.clone());
+        let is_folder = |path: &PathBuf| self.is_folder(path);
+        let state = custom_menu::State {
+            on_server: is_address(&dir) || paths.iter().any(|path| is_address(path)),
+            has_folders: paths.iter().any(is_folder),
+            has_files: !paths.iter().all(is_folder),
+            ..state
+        };
         custom_menu::items(
             &self.menu_nodes,
             &paths,
@@ -172,11 +182,12 @@ impl Explorer {
         let target = paths.first().map_or(dir, PathBuf::as_path);
         match action {
             BuiltIn::Open => {
-                let folders: Vec<_> = paths.iter().filter(|path| path.is_dir()).collect();
+                let is_folder = |path: &&PathBuf| self.is_folder(path);
+                let (folders, files): (Vec<_>, Vec<_>) = paths.iter().partition(is_folder);
                 if let [folder] = folders[..] {
-                    self.go(Page::Folder(folder.clone()), cx);
+                    self.go(Page::of(folder.clone()), cx);
                 }
-                for path in paths.iter().filter(|path| !path.is_dir()) {
+                for path in files {
                     self.open_file(path, cx);
                 }
             }
@@ -185,12 +196,12 @@ impl Explorer {
                     [] => vec![dir],
                     _ => paths
                         .iter()
+                        .filter(|path| self.is_folder(path))
                         .map(PathBuf::as_path)
-                        .filter(|p| p.is_dir())
                         .collect(),
                 };
                 for folder in folders {
-                    open_window(Some(Page::Folder(folder.to_path_buf())), cx);
+                    open_window(Some(Page::of(folder.to_path_buf())), cx);
                 }
             }
             BuiltIn::OpenInTerminal => {
@@ -226,6 +237,11 @@ impl Explorer {
                     [] => vec![dir.to_path_buf()],
                     _ => paths.to_vec(),
                 };
+                let (on_servers, paths): (Vec<_>, Vec<_>) =
+                    paths.into_iter().partition(|path| is_address(path));
+                for folder in on_servers {
+                    self.add_server_folder(&folder, cx);
+                }
                 self.add_folders(paths, cx);
             }
             BuiltIn::ExtractHere => self.extract_files(paths, false, window, cx),
@@ -271,8 +287,12 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // One transfer at a time in each window.
-        if paths.is_empty() || self.wormhole.is_some() || !parts::is_on(Part::Wormhole) {
+        // One transfer at a time in each window. Files on servers have to be copied here first.
+        if paths.is_empty()
+            || paths.iter().any(|path| is_address(path))
+            || self.wormhole.is_some()
+            || !parts::is_on(Part::Wormhole)
+        {
             return;
         }
         let (servers, icons) = (self.settings.wormhole.clone(), self.icons.clone());
@@ -365,7 +385,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(dir) = self.dir() {
+        if let Some(dir) = self.open_folder() {
             let paths = self.selected_paths();
             self.run_built_in(BuiltIn::CopyRelativePath, &paths, &dir, window, cx);
         }
@@ -378,7 +398,9 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(dir) = self.dir() else { return };
+        let Some(dir) = self.open_folder() else {
+            return;
+        };
         let mut items = self.entries(self.selected_paths(), dir, true, cx);
         self.add_plugin_items(&mut items, cx);
         if self.selected.is_empty() {

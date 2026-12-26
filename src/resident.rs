@@ -43,6 +43,8 @@ enum Target {
     Computer,
     Settings,
     Folder(Vec<u8>),
+    /// On a server.
+    Remote(Vec<u8>),
 }
 
 struct Resident {
@@ -95,6 +97,7 @@ pub fn hand_over(page: Option<&Page>, select: Option<&Path>) -> bool {
             Page::Computer => Target::Computer,
             Page::Settings => Target::Settings,
             Page::Folder(path) => Target::Folder(bytes(path)),
+            Page::Remote(address) => Target::Remote(bytes(address)),
         }),
         select: select.map(bytes),
     };
@@ -192,6 +195,7 @@ impl Request {
             Target::Computer => Page::Computer,
             Target::Settings => Page::Settings,
             Target::Folder(bytes) => Page::Folder(path(bytes)),
+            Target::Remote(bytes) => Page::Remote(path(bytes)),
         });
         (page, self.select.map(path))
     }

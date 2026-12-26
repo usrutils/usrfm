@@ -151,6 +151,7 @@ impl Explorer {
         self.own.edit = self.own.edit.take().filter(is_there);
         let removing = self.own.removing.take();
         self.own.removing = removing.filter(|(dir, _)| files.category(dir).is_some());
+        self.use_servers();
         self.check_places(cx);
         self.follow_sidebar_form(cx);
         cx.notify();
@@ -252,7 +253,10 @@ impl Explorer {
         let Ok(entry) = &item.entry else {
             return Icon::Info;
         };
-        let Target::Folder(path) = &entry.target;
+        let Target::Folder(path) = &entry.target else {
+            let usual = Self::server_icon(item).unwrap_or(Icon::Computer);
+            return entry.icon.unwrap_or(usual);
+        };
         let folder = self.folders.iter().find(|place| place.path == *path);
         let disk = self.disks.iter().find(|disk| disk.path == *path);
         entry
@@ -494,9 +498,12 @@ impl Explorer {
 
     /// Removes only the file of the entry, never what it leads to.
     pub fn remove_entry(&mut self, file: &Path, cx: &mut Context<Self>) {
-        if let (Some(folder), Some(item)) = (self.sidebar_folder(cx), self.own.files.find(file)) {
-            let result = folder.remove(item);
-            self.sidebar_changed(result, cx);
+        let item = self.own.files.find(file).cloned();
+        if let (Some(folder), Some(item)) = (self.sidebar_folder(cx), item) {
+            let result = folder.remove(&item);
+            if self.sidebar_changed(result, cx).is_some() {
+                self.forget_server(&item);
+            }
         }
     }
 
@@ -667,8 +674,12 @@ impl Explorer {
             MenuItem::action(disk.name.clone(), add).icon(disk_icon(disk))
         });
         let drives = drives.collect();
+        let for_server = category.clone();
         let ask = with(&this, move |this, window, cx| {
             this.ask_for_place(category.clone(), window, cx);
+        });
+        let server = with(&this, move |this, window, cx| {
+            this.add_server(for_server.clone(), window, cx);
         });
         let edit = with(&this, move |this, window, cx| {
             this.start_edit(Editing::NewCategory(after.clone()), window, cx);
@@ -679,6 +690,7 @@ impl Explorer {
                 MenuItem::action("Category", edit),
                 MenuItem::action("Folder…", ask),
                 MenuItem::submenu("Drive", drives),
+                MenuItem::action("Server…", server),
             ],
         )
     }
@@ -776,8 +788,10 @@ impl Explorer {
         let mut items = Vec::new();
         match &item.entry {
             Ok(entry) => {
-                let Target::Folder(path) = entry.target.clone();
-                let page = Page::Folder(path);
+                let page = match entry.target.clone() {
+                    Target::Folder(path) => Page::Folder(path),
+                    Target::Server(server) => Page::Remote(server.start()),
+                };
                 let other = page.clone();
                 let open = with(&this, move |this, _, cx| this.go(page.clone(), cx));
                 let open_new = with(&this, move |_, _, cx| open_window(Some(other.clone()), cx));
@@ -792,7 +806,24 @@ impl Explorer {
                 items.extend([
                     MenuItem::action("Open", open),
                     MenuItem::action("Open in new window", open_new),
-                    MenuItem::Separator,
+                ]);
+                if item.server().is_some() {
+                    let own = item.clone();
+                    let disconnect = with(&this, move |this, _, cx| this.disconnect(&own, cx));
+                    let own = item.clone();
+                    let edit = with(&this, move |this, window, cx| {
+                        this.edit_server(&own, window, cx)
+                    });
+                    let is_connected = self.is_server_connected(&item);
+                    items.extend([
+                        MenuItem::action("Disconnect", disconnect).enabled(is_connected),
+                        MenuItem::Separator,
+                        MenuItem::action("Edit server…", edit),
+                    ]);
+                } else {
+                    items.push(MenuItem::Separator);
+                }
+                items.extend([
                     MenuItem::action("Rename", rename),
                     self.icon_items(entry.icon, "Automatic", set, cx),
                 ]);
@@ -837,7 +868,10 @@ impl Explorer {
         let file = item.file.clone();
         let remove = with(&this, move |this, _, cx| this.remove_entry(&file, cx));
         items.push(MenuItem::action("Remove from sidebar", remove));
-        items.push(MenuItem::label("The folder itself stays"));
+        items.push(MenuItem::label(match item.server() {
+            Some(_) => "Its files stay, its password is forgotten",
+            None => "The folder itself stays",
+        }));
         self.show_menu(items, event.position, window, cx);
     }
 
@@ -969,7 +1003,9 @@ impl Explorer {
 
     fn own_entry(&self, item: &Item, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
         let page = item.path().map(|path| Page::Folder(path.into()));
-        let open = page.as_ref() == Some(&self.page);
+        let page = page.or_else(|| self.server_page(item));
+        let open = page.as_ref() == Some(&self.page) || self.is_server_open(item);
+        let (dot, state) = self.server_state(item, theme).unzip();
         let problem = self.place_problem(item);
         let is_faded = problem.is_some();
         let input = self.input_of(&Editing::Entry(item.file.clone()));
@@ -981,7 +1017,7 @@ impl Explorer {
             .iter()
             .find(|disk| Some(&*disk.path) == item.path());
         let path = item.path().map(|path| path.display().to_string());
-        let note = problem.or(path).unwrap_or_default();
+        let note = problem.or(path).or(state).unwrap_or_default();
         let id = SharedString::from(format!("own {}", item.file.display()));
         let name = SharedString::from(item.name.clone());
         let (label, file) = (name.clone(), item.file.clone());
@@ -1004,7 +1040,8 @@ impl Explorer {
             .children(
                 disk.filter(|_| !is_editing)
                     .map(|disk| disk_part(disk, theme)),
-            );
+            )
+            .children(dot.filter(|_| !is_editing));
         div()
             .debug_selector(|| id.to_string())
             .id(id)

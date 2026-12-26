@@ -159,6 +159,20 @@ pub struct Handle {
 }
 
 impl Handle {
+    /// For work that is done elsewhere, with the other ends of the channels.
+    pub(crate) fn new(
+        events: Receiver<Event>,
+    ) -> (Self, Receiver<(Choice, bool)>, Arc<AtomicBool>) {
+        let (answers, receive) = unbounded();
+        let stop = Arc::<AtomicBool>::default();
+        let handle = Self {
+            events,
+            answers,
+            stop: stop.clone(),
+        };
+        (handle, receive, stop)
+    }
+
     /// `all`: also for later conflicts of the same kind.
     pub fn answer(&self, choice: Choice, all: bool) {
         self.answers.try_send((choice, all)).ok();
@@ -304,7 +318,7 @@ pub fn name_problem(name: &str) -> Option<&'static str> {
 }
 
 /// `name (2).ext`, or the next number that is free.
-fn free_name(path: &Path, is_dir: bool) -> io::Result<PathBuf> {
+pub(crate) fn free_name(path: &Path, is_dir: bool) -> io::Result<PathBuf> {
     let name = path.file_name().unwrap_or_default();
     let (stem, extension) = split_name(name, is_dir);
     let (stem, first) = match stem.to_str().and_then(numbered) {
@@ -349,7 +363,7 @@ pub fn split_name(name: &OsStr, is_dir: bool) -> (OsString, OsString) {
 }
 
 /// Splits `name (2)`.
-fn numbered(stem: &str) -> Option<(&str, u32)> {
+pub(crate) fn numbered(stem: &str) -> Option<(&str, u32)> {
     let (name, number) = stem.strip_suffix(')')?.rsplit_once(" (")?;
     let is_number = !number.is_empty() && number.len() < 6;
     let digits = number.bytes().all(|byte| byte.is_ascii_digit());
@@ -545,11 +559,11 @@ pub fn name_of(path: &Path) -> String {
 }
 
 /// Removes a temporary file unless it got its real name.
-struct Temporary(Option<PathBuf>);
+pub(crate) struct Temporary(pub(crate) Option<PathBuf>);
 
 impl Temporary {
     /// A name next to `target`. Nobody else has it, because it is used with `create_new` or alike.
-    fn name(target: &Path) -> PathBuf {
+    pub(crate) fn name(target: &Path) -> PathBuf {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let time = SystemTime::now()
@@ -562,14 +576,14 @@ impl Temporary {
     }
 
     /// Gives it the real name, which must be free.
-    fn publish_new(mut self, target: &Path) -> io::Result<()> {
+    pub(crate) fn publish_new(mut self, target: &Path) -> io::Result<()> {
         let Some(path) = &self.0 else { return Ok(()) };
         rename_new(path, target, &fs::symlink_metadata(path)?)?;
         self.0 = None;
         Ok(())
     }
 
-    fn publish_over(mut self, target: &Path) -> io::Result<()> {
+    pub(crate) fn publish_over(mut self, target: &Path) -> io::Result<()> {
         let Some(path) = &self.0 else { return Ok(()) };
         fs::rename(path, target)?;
         self.0 = None;

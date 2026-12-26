@@ -275,7 +275,10 @@ impl Explorer {
                     ConflictKind::Folders => format!("Merge the folders “{name}”?"),
                     ConflictKind::Mixed => format!("“{name}” exists already"),
                 };
-                (title, self.conflict_view(id, conflict, theme, cx))
+                (
+                    title,
+                    self.conflict_view(id, one.is_upload(), conflict, theme, cx),
+                )
             }
             Dialog::Problems(id) => {
                 let one = operations.outcomes.iter().find(|one| one.id == id)?;
@@ -351,6 +354,7 @@ impl Explorer {
     fn conflict_view(
         &self,
         id: usize,
+        is_upload: bool,
         conflict: &Conflict,
         theme: Theme,
         cx: &Context<Self>,
@@ -358,6 +362,11 @@ impl Explorer {
         let folder = conflict.existing.path.parent().map(name_of);
         let folder = folder.unwrap_or_default();
         let text = match (conflict.kind, conflict.new.is_dir) {
+            (ConflictKind::Files, _) if is_upload => {
+                "Someone changed this file on the server after you opened it. Keep both puts your \
+                 file beside it with another name."
+                    .into()
+            }
             (ConflictKind::Files, _) => {
                 format!("There is already a file with this name in {folder}.")
             }
@@ -378,7 +387,16 @@ impl Explorer {
             .flex()
             .gap(px(12.))
             .child(self.side_card(format!("In {folder}"), existing, new, theme))
-            .child(self.side_card(format!("New, from {from}"), new, existing, theme));
+            .child(self.side_card(
+                if is_upload {
+                    "Your version".into()
+                } else {
+                    format!("New, from {from}")
+                },
+                new,
+                existing,
+                theme,
+            ));
         let answer = |name: &'static str, choice: Choice, primary: bool, cx: &Context<Self>| {
             action_button(name, primary, true, theme).on_click(cx.listener(
                 move |this, _, window, cx| {

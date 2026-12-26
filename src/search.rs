@@ -38,7 +38,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.dir().is_none() {
+        if self.open_folder().is_none() {
             return;
         }
         if let Some(search) = &self.search {
@@ -125,7 +125,7 @@ impl Explorer {
     }
 
     fn run_search(&mut self, cx: &mut Context<Self>) {
-        let (hidden, dir) = (self.settings.show_hidden, self.dir());
+        let (hidden, dir) = (self.settings.show_hidden, self.open_folder());
         let Some((search, dir)) = self.search.as_mut().zip(dir) else {
             return;
         };
@@ -221,7 +221,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let is_list = matches!(self.page, Page::Folder(_)) && self.focus.is_focused(window);
+        let is_list = self.open_folder().is_some() && self.focus.is_focused(window);
         let Some(text) = typing::typed(&event.keystroke).filter(|_| is_list) else {
             return;
         };
@@ -306,7 +306,10 @@ impl Explorer {
                         .child(count),
                 )
             })
-            .child(places.cursor_default())
+            // Looking through a whole server would take very long.
+            .when(self.dir().is_some(), |field| {
+                field.child(places.cursor_default())
+            })
             .child(
                 div()
                     .id("close search")

@@ -36,6 +36,9 @@ impl Files {
         let dir = self.0.join("open");
         let paths: Vec<_> = selected.iter().map(|name| dir.join(name)).collect();
         let state = State {
+            on_server: false,
+            has_folders: false,
+            has_files: false,
             can_open_as_root: true,
             hidden_shown: true,
             pane_shown: false,
