@@ -12,6 +12,7 @@ use crate::custom_menu::{self, BuiltIn, Node};
 use crate::icon::Icon;
 use crate::launch;
 use crate::menu::{Item, Menu};
+use crate::parts::{self, Part};
 use crate::settings::{Column, Columns};
 use crate::settings_page::menu_editor;
 use crate::theme::Theme;
@@ -271,7 +272,7 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         // One transfer at a time in each window.
-        if paths.is_empty() || self.wormhole.is_some() {
+        if paths.is_empty() || self.wormhole.is_some() || !parts::is_on(Part::Wormhole) {
             return;
         }
         let (servers, icons) = (self.settings.wormhole.clone(), self.icons.clone());
@@ -285,7 +286,7 @@ impl Explorer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.wormhole.is_some() {
+        if self.wormhole.is_some() || !parts::is_on(Part::Wormhole) {
             return;
         }
         let (servers, icons) = (self.settings.wormhole.clone(), self.icons.clone());
@@ -379,6 +380,7 @@ impl Explorer {
     ) {
         let Some(dir) = self.dir() else { return };
         let mut items = self.entries(self.selected_paths(), dir, true, cx);
+        self.add_plugin_items(&mut items, cx);
         if self.selected.is_empty() {
             let this = cx.entity();
             let views = [View::Details, View::List, View::Grid, View::Gallery];
@@ -444,7 +446,7 @@ impl Explorer {
         let this = cx.entity();
         let mut items = Vec::new();
         if let Some(column) = column {
-            let shown = &self.settings.columns.shown;
+            let shown = self.settings.columns.visible();
             let ix = shown.iter().position(|known| *known == column);
             let step = |name: &'static str, target: Option<Column>| {
                 let run = with(&this, move |this, _, cx| {

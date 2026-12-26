@@ -3,15 +3,19 @@
 
 //! The search bar of a folder, and jumping to a name by typing.
 
-use gpui::{AnyElement, KeyDownEvent};
+use gpui::{AnimationExt, AnyElement, KeyDownEvent, relative};
 
 use super::*;
 use crate::finder::{Finder, Found, Query, SHOWN};
 use crate::format;
 use crate::icon::Icon;
+use crate::motion::spring;
 use crate::theme::MONO;
 use crate::typing;
-use crate::widgets::{segment, segments, window_glyph};
+use crate::widgets::{no_drag, segment, segments, window_glyph};
+
+/// Narrower windows leave out the number of results.
+const COUNT_ROOM: f32 = 900.;
 
 pub(super) struct Search {
     pub(super) input: Entity<Input>,
@@ -251,7 +255,13 @@ impl Explorer {
         }));
     }
 
-    pub(super) fn search_bar(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Takes the place of the path and the buttons in the title bar.
+    pub(super) fn search_bar(
+        &self,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let search = self.search.as_ref()?;
         let count = if search.query.is_empty() {
             String::new()
@@ -262,26 +272,32 @@ impl Explorer {
         } else {
             format::count(self.shown.len(), "result", "results")
         };
+        let has_room = window.viewport_size().width >= px(COUNT_ROOM);
         let places = [("This folder", false), ("Subfolders too", true)];
         let places = segments(theme).children(places.map(|(name, deep)| {
             segment(name, search.deep == deep, theme)
                 .on_click(cx.listener(move |this, _, _, cx| this.search_below(deep, cx)))
         }));
-        Some(
-            div()
-                .debug_selector(|| "search bar".into())
-                .flex_none()
-                .h(px(52.))
-                .pl(px(20.))
-                .pr(px(10.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .border_b_1()
-                .border_color(theme.border)
-                .child(self.icons.draw(Icon::Search, 16., theme.muted))
-                .child(div().flex_1().min_w_0().child(search.input.clone()))
-                .child(
+        let input = search.input.clone();
+        let field = no_drag(div().id("search field"))
+            .debug_selector(|| "search bar".into())
+            .h(px(40.))
+            .w_full()
+            .pl(px(14.))
+            .pr(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .rounded(px(9.))
+            .bg(theme.panel)
+            .border_1()
+            .border_color(theme.accent)
+            .cursor_text()
+            .on_click(move |_, window, cx| window.focus(&input.focus_handle(cx), cx))
+            .child(self.icons.draw(Icon::Search, 16., theme.muted))
+            .child(div().flex_1().min_w_0().child(search.input.clone()))
+            .when(has_room, |field| {
+                field.child(
                     div()
                         .flex_none()
                         .font_family(MONO)
@@ -289,25 +305,41 @@ impl Explorer {
                         .text_color(theme.muted)
                         .child(count),
                 )
-                .child(places)
-                .child(
-                    div()
-                        .id("close search")
-                        .debug_selector(|| "close search".into())
-                        .size(px(32.))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded(px(8.))
-                        .cursor_pointer()
-                        .hover(|button| button.bg(theme.hover))
-                        .child(window_glyph(
-                            "M1.5 1.5L10.5 10.5M10.5 1.5L1.5 10.5",
-                            theme.muted,
-                        ))
-                        .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx))),
-                )
-                .into_any_element(),
-        )
+            })
+            .child(places.cursor_default())
+            .child(
+                div()
+                    .id("close search")
+                    .debug_selector(|| "close search".into())
+                    .size(px(30.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .hover(|button| button.bg(theme.hover))
+                    .child(window_glyph(
+                        "M1.5 1.5L10.5 10.5M10.5 1.5L1.5 10.5",
+                        theme.muted,
+                    ))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.close_search(window, cx);
+                    })),
+            );
+        // Grows from the search button to the left.
+        let field = div().flex_1().min_w_0().flex().justify_end().child(
+            div().flex_none().child(field).with_spring(
+                "search opens",
+                spring(1.).from(0.4),
+                |field, part| {
+                    field
+                        .w(relative(part.clamp(0., 1.)))
+                        .opacity(((part - 0.4) / 0.6).clamp(0., 1.))
+                },
+            ),
+        );
+        Some(field.into_any_element())
     }
 }

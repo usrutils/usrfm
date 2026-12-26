@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+
+name = "Checksum files"
+version = "1.0"
+description = "Writes a file with checksums, and checks files against one. Works with sha256sum and similar tools."
+author = "usrutils"
+homepage = "https://github.com/usrutils/usrfm"
+command = ["python3", "main.py"]
+
+[[actions]]
+id = "make"
+name = "Make checksum file"
+icon = "add"
+show_for = "files"
+key = "ctrl-alt-k"
+
+[[actions]]
+id = "check"
+name = "Check files"
+icon = "check"
+show_for = "files"
+extensions = ["sha256", "sha512", "md5"]

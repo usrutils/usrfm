@@ -3,7 +3,8 @@
 
 [package]
 name = "usrfm"
-version = "0.1.0"
+# 13.1-rwx is written as 13.1.0-rwx here, see docs/versions.md.
+version = "1.0.0-rw"
 edition = "2024"
 description = "Cross-Platform File Manager with some good looks, and speed."
 license = "EUPL-1.2"

@@ -651,6 +651,27 @@ fn typed_paths() {
 }
 
 #[test]
+fn typed_variables() {
+    let get = |name: &str| match name {
+        "APPDATA" => Some(r"C:\Users\me\AppData\Roaming".to_string()),
+        "HOME" => Some("/home/me".to_string()),
+        _ => None,
+    };
+    let windows = |text| with_variables(text, true, get);
+    assert_eq!(
+        windows(r"%APPDATA%\usrfm"),
+        r"C:\Users\me\AppData\Roaming\usrfm"
+    );
+    assert_eq!(windows("%NOTHING%/100%"), "%NOTHING%/100%");
+    assert_eq!(windows("50%%APPDATA"), "50%%APPDATA");
+    let linux = |text| with_variables(text, false, get);
+    assert_eq!(linux("$HOME/a"), "/home/me/a");
+    assert_eq!(linux("/x/${HOME}y$HOME"), "/x//home/mey/home/me");
+    assert_eq!(linux("%HOME%/ü$"), "%HOME%/ü$");
+    assert_eq!(linux("$Recycle.Bin/${HOME"), "$Recycle.Bin/${HOME");
+}
+
+#[test]
 fn narrow_windows_show_fewer_folders() {
     let fit = view::crumbs_that_fit;
     assert_eq!(fit(&[1, 4, 4, 4, 4, 4, 4], 900.), 5);
@@ -1014,6 +1035,18 @@ fn search_filters_and_looks_into_subfolders(cx: &mut TestAppContext) {
     found.sort();
     let deep = Path::new("sub").join("deep").join("a-deep.txt");
     assert_eq!(found, ["a.txt", deep.to_str().unwrap()]);
+
+    // The bar has the place of the path and the buttons.
+    assert!(cx.debug_bounds("address").is_none());
+    let bar = cx.debug_bounds("search bar").unwrap();
+    let sidebar = cx.debug_bounds("sidebar").unwrap();
+    assert!(bar.left() >= sidebar.right() && bar.bottom() <= sidebar.top());
+    cx.simulate_keystrokes("ctrl-l");
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("search bar").is_none());
+    assert!(cx.debug_bounds("address").is_some());
+    cx.simulate_keystrokes("escape ctrl-f");
+    cx.run_until_parked();
 
     // Escape shows the whole folder again and keeps the keyboard in the list.
     click(cx, "close search");

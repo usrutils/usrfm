@@ -63,6 +63,8 @@ pub enum Body {
     None,
     /// Like `None`, with a reason.
     Note(&'static str),
+    /// Like `Note`, from a plugin.
+    Message(SharedString),
     Picture(PathBuf),
     Text {
         lines: Vec<SharedString>,
@@ -97,6 +99,11 @@ pub fn load(request: &Request, thumbs: Option<&Thumbs>, events: &Sender<Event>) 
         }),
         facts: Vec::new(),
     });
+    send(loaded, path, events);
+}
+
+/// Shows it, and then its colors. The name of `path` says which language it is.
+pub fn send(loaded: Loaded, path: &Path, events: &Sender<Event>) {
     let lines = match &loaded.body {
         Body::Text { lines, .. } => lines.clone(),
         _ => Vec::new(),
@@ -110,6 +117,42 @@ pub fn load(request: &Request, thumbs: Option<&Thumbs>, events: &Sender<Event>) 
             events.send_blocking(Event::Colors(spans)).is_ok()
         });
     }));
+}
+
+/// Text from somewhere else, shown like the one of a file.
+pub fn from_text(text: &str, is_markdown: bool) -> Loaded {
+    let mut end = text.len().min(MAX_TEXT);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut facts = Vec::new();
+    if end < text.len() {
+        facts.push(("Shown", format!("First {}", format::size(MAX_TEXT as u64))));
+    }
+    let lines: Vec<&str> = text[..end].lines().collect();
+    let body = if is_markdown {
+        Body::Markdown(markdown::parse(lines))
+    } else {
+        text_body(lines)
+    };
+    let is_empty = match &body {
+        Body::Markdown(blocks) => blocks.is_empty(),
+        Body::Text { lines, .. } => lines.is_empty(),
+        _ => false,
+    };
+    Loaded {
+        body: if is_empty { Body::None } else { body },
+        facts,
+    }
+}
+
+fn text_body(lines: Vec<&str>) -> Body {
+    let lines: Vec<SharedString> = lines.into_iter().map(clean).collect();
+    let longest = (0..lines.len()).max_by_key(|&ix| lines[ix].chars().count());
+    Body::Text {
+        longest: longest.unwrap_or(0),
+        lines,
+    }
 }
 
 fn read_folder(dir: &Path, hidden: bool, stopped: &dyn Fn() -> bool) -> io::Result<Loaded> {
@@ -218,13 +261,8 @@ fn read_file(path: &Path) -> io::Result<Loaded> {
             return Ok(Loaded { body, facts });
         }
     }
-    let lines: Vec<SharedString> = lines.into_iter().map(clean).collect();
-    let longest = (0..lines.len()).max_by_key(|&ix| lines[ix].chars().count());
     Ok(Loaded {
-        body: Body::Text {
-            longest: longest.unwrap_or(0),
-            lines,
-        },
+        body: text_body(lines),
         facts,
     })
 }

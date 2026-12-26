@@ -46,7 +46,9 @@ use crate::wormhole_panel::WormholePanel;
 fn bind_keys(keymap: &settings::Keymap, cx: &mut gpui::App) -> Vec<String> {
     let mut fixed = crate::input::keys();
     fixed.extend(crate::menu::keys());
-    keymap::apply(keymap, fixed, cx)
+    let problems = keymap::apply(keymap, fixed, cx);
+    crate::plugins::bind_keys(keymap, cx);
+    problems
 }
 
 const RECENT_SHOWN: usize = 6;
@@ -135,6 +137,7 @@ pub struct Explorer {
     overview: overview::Overview,
     recent_files: Vec<PathBuf>,
     archive: Option<(Entity<ArchivePanel>, Subscription)>,
+    plugins: PluginParts,
     /// The path was just copied.
     copied: bool,
     pub recent: Vec<PathBuf>,
@@ -182,6 +185,7 @@ impl Explorer {
         crate::kinds::choose(settings.types.clone());
         // Tests look at the window at once.
         cx.set_reduce_motion(cfg!(test) || !settings.appearance.animations);
+        crate::parts::choose(&settings.plugins);
         for problem in bind_keys(&settings.keymap, cx) {
             eprintln!("usrfm: {problem}");
         }
@@ -240,6 +244,7 @@ impl Explorer {
             overview: Default::default(),
             recent_files: Vec::new(),
             archive: None,
+            plugins: PluginParts::new(paths.as_ref(), window, cx),
             copied: false,
             recent: Vec::new(),
             state: None,
@@ -268,6 +273,8 @@ impl Explorer {
         explorer.open_thumbs(cx);
         explorer.load_menu(cx);
         explorer.load_sidebar(cx);
+        explorer.switch_plugins(cx);
+        explorer.look_for_plugins(cx);
         let start = start.unwrap_or_else(|| explorer.start_page());
         explorer.show(start, cx);
         crate::report::remember(&crate::report::details(&explorer.settings, window, cx));
@@ -285,6 +292,7 @@ impl Explorer {
                 this.load_places(cx);
                 this.load_menu(cx);
                 this.load_sidebar(cx);
+                this.look_for_plugins(cx);
             }
         })
         .detach();
@@ -328,6 +336,7 @@ impl Explorer {
         self.cursor = None;
         self.press = None;
         self.work.leave();
+        self.plugins.leave();
         self.strip = 0;
         self.address = None;
         self.error = None;
@@ -457,6 +466,7 @@ impl Explorer {
 
     fn refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
         self.folders = user_folders();
+        self.forget_plugin_values();
         self.load_places(cx);
         self.load_sidebar(cx);
         self.read_folder(cx);
@@ -600,6 +610,8 @@ impl Explorer {
         if self.address.is_some() {
             return;
         }
+        // The search has the place of the path.
+        self.close_search(window, cx);
         let path = self.address_text().unwrap_or_default();
         let text = path.to_string_lossy().into_owned();
         let input = cx.new(|cx| Input::new(text, "Type or paste a path", cx));
@@ -915,6 +927,9 @@ impl Explorer {
         if old.computer != self.settings.computer {
             self.follow_system(cx);
         }
+        if old.plugins != self.settings.plugins {
+            self.switch_plugins(cx);
+        }
         if old.recent != self.settings.recent {
             self.load_recent();
         }
@@ -971,6 +986,8 @@ mod computer;
 mod explorer_archive;
 #[path = "explorer_menu.rs"]
 mod explorer_menu;
+#[path = "explorer_plugins.rs"]
+pub mod explorer_plugins;
 #[path = "explorer_properties.rs"]
 mod explorer_properties;
 #[path = "file_actions.rs"]
@@ -994,7 +1011,9 @@ mod view;
 #[path = "watch.rs"]
 mod watch;
 
+use explorer_plugins::PluginParts;
 use file_actions::{Spot, Work};
+pub use files::column_name;
 use files::{Pictures, Press, Resize};
 use own_sidebar::OwnSidebar;
 use preview_view::Previews;
@@ -1028,6 +1047,7 @@ impl Render for Explorer {
             px(0.)
         };
         self.list_width = window.viewport_size().width - shadow - px(view::SIDEBAR + 10.);
+        self.focus_after_switch(window, cx);
         self.prepare_preview(window, cx);
         self.continue_rename(window, cx);
         let page = match self.page {
@@ -1071,6 +1091,7 @@ impl Render for Explorer {
                         .on_action(cx.listener(Self::select_none))
                         .on_action(cx.listener(Self::preview_by_key))
                         .on_action(cx.listener(Self::toggle_preview_pane))
+                        .on_action(cx.listener(Self::run_plugin_by_key))
                         .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
                             this.move_cursor(0, -1, false, cx)
                         }))
@@ -1231,6 +1252,7 @@ impl Render for Explorer {
                                         .border_color(theme.border)
                                         .child(crate::widgets::problem(text, theme))
                                 }))
+                                .children(self.plugin_strip(theme, cx))
                                 .children(self.operations_strip(theme, window, cx))
                                 .children(self.status_bar(theme, cx)),
                         ),
@@ -1245,21 +1267,57 @@ impl Render for Explorer {
             .children(self.wormhole.as_ref().map(|(panel, _)| panel.clone()))
             .children(self.above_the_files(theme, window, cx))
             .children(self.archive.as_ref().map(|(panel, _)| panel.clone()))
+            .children(self.plugins.dialog())
             .children(self.path_dialog.as_ref().map(|(dialog, _)| dialog.clone()));
         frame(content, theme, window)
     }
 }
 
-/// What was typed into the address bar: `~`, relative paths and quotes around it are fine.
+/// Fills in `$NAME` and `${NAME}`, and `%NAME%` as Windows writes it. Unknown names stay.
+fn with_variables(text: &str, percent: bool, get: impl Fn(&str) -> Option<String>) -> String {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    let mut full = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find(|c| c == '$' || (percent && c == '%')) {
+        full.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let after = &rest[1..];
+        let (name, length) = if rest.starts_with('%') {
+            let end = after.find('%').unwrap_or(0);
+            (&after[..end], end + 2)
+        } else if let Some(braced) = after.strip_prefix('{') {
+            let end = braced.find('}').unwrap_or(0);
+            (&braced[..end], end + 3)
+        } else {
+            let end = after.find(|c| !is_part(c)).unwrap_or(after.len());
+            (&after[..end], end + 1)
+        };
+        match Some(name).filter(|name| !name.is_empty()).and_then(&get) {
+            Some(value) => {
+                full.push_str(&value);
+                rest = &rest[length..];
+            }
+            None => {
+                full.push_str(&rest[..1]);
+                rest = after;
+            }
+        }
+    }
+    full + rest
+}
+
+/// What was typed into the address bar: `~`, variables, relative paths and quotes around it are
+/// fine.
 pub fn typed_path(text: &str, base: Option<&Path>, home: Option<&Path>) -> PathBuf {
     let text = text.trim();
     let quoted = |mark: char| text.strip_prefix(mark)?.strip_suffix(mark);
     let text = quoted('"').or_else(|| quoted('\'')).unwrap_or(text);
+    let text = with_variables(text, cfg!(windows), |name| std::env::var(name).ok());
     let path = match (text.strip_prefix('~'), home) {
         (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with(['/', '\\']) => {
             home.join(rest.trim_start_matches(['/', '\\']))
         }
-        _ => PathBuf::from(text),
+        _ => PathBuf::from(&text),
     };
     let path = base.map_or(path.clone(), |base| base.join(&path));
     // Resolves `..` by name, so the path bar shows a clean path.

@@ -20,14 +20,32 @@ const KEPT: usize = 20;
 /// What the crash report says about the computer. The window fills it in.
 static DETAILS: RwLock<String> = RwLock::new(String::new());
 
+/// Like 13.1-rwx, see docs/versions.md.
+pub fn release() -> String {
+    short(env!("CARGO_PKG_VERSION"))
+}
+
+/// Cargo needs three numbers: 13.1.0-rwx.
+fn short(version: &str) -> String {
+    let (number, letters) = version.split_once('-').unwrap_or((version, "rwx"));
+    let number = number.strip_suffix(".0").unwrap_or(number);
+    let number = number.strip_suffix(".0").unwrap_or(number);
+    format!("{number}-{letters}")
+}
+
+/// With the exact build, like 13.1-rwx@a1b2c3d (2026-12-26).
 pub fn version() -> String {
-    let commit = option_env!("USRFM_COMMIT").map_or(String::new(), |commit| format!(" ({commit})"));
     let kind = if cfg!(debug_assertions) {
         ", debug build"
     } else {
         ""
     };
-    format!("{}{commit}{kind}", env!("CARGO_PKG_VERSION"))
+    let commit =
+        option_env!("USRFM_COMMIT").map_or(String::new(), |commit| match commit.split_once(", ") {
+            Some((hash, date)) => format!("@{hash} ({date})"),
+            None => format!("@{commit}"),
+        });
+    format!("{}{commit}{kind}", release())
 }
 
 /// Name and value of everything that helps with a problem.
@@ -146,6 +164,19 @@ pub fn reports(dir: &Path) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn versions_have_a_short_form() {
+        let versions = ["1.0.0-rw", "13.1.0-rwx", "10.0.0-r", "13.10.0-rwx"];
+        let expected = ["1-rw", "13.1-rwx", "10-r", "13.10-rwx"];
+        assert_eq!(versions.map(short), expected);
+        // The one in Cargo.toml has the right form.
+        let release = release();
+        let (number, letters) = release.split_once('-').unwrap();
+        assert!(["r", "rw", "rwx"].contains(&letters));
+        let parts: Vec<_> = number.split('.').collect();
+        assert!(parts.len() <= 2 && parts.iter().all(|part| part.parse::<u32>().is_ok()));
+    }
 
     #[test]
     fn keeps_the_newest_reports() {

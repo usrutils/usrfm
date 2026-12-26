@@ -14,6 +14,7 @@ use super::view::{Dragged, moved};
 use super::*;
 use crate::format;
 use crate::icon::Icon;
+use crate::parts::{self, Part};
 use crate::settings::{COLUMN_WIDTH, Column, View};
 use crate::theme::MONO;
 use crate::thumbs::{Side, can_preview};
@@ -206,6 +207,7 @@ impl Explorer {
                 | Column::Owner
                 | Column::Permissions
                 | Column::Target => text(a).cmp(&text(b)),
+                Column::Plugin(column) => self.compare_by_plugin(column, a, b),
             };
             let order = if descending { order.reverse() } else { order };
             b.is_dir.cmp(&a.is_dir).then(order)
@@ -491,13 +493,11 @@ impl Explorer {
     // Views
 
     pub(super) fn folder_page(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let bar = self.search_bar(theme, cx);
         div()
             .flex_1()
             .min_h_0()
             .flex()
             .flex_col()
-            .children(bar)
             .child(self.folder_content(theme, cx))
             .into_any_element()
     }
@@ -566,6 +566,7 @@ impl Explorer {
             "files",
             rows,
             cx.processor(move |this, range: Range<usize>, _, cx| {
+                this.ask_for_columns(range.start * columns..range.end * columns, cx);
                 let draw = |row: usize, this: &mut Self, cx: &mut Context<Self>| {
                     let cells = row * columns..((row + 1) * columns).min(this.shown.len());
                     div()
@@ -754,6 +755,7 @@ impl Explorer {
                     .map(|target| target.display().to_string())
                     .unwrap_or_default()
             }
+            Column::Plugin(column) => self.plugin_value(column, entry),
         }
     }
 
@@ -806,25 +808,31 @@ impl Explorer {
             .h(px(cells.height))
             .px(px(12.))
             .items_center()
-            .children(columns.shown.iter().enumerate().map(|(place, &column)| {
-                if column == Column::Name {
-                    return self
-                        .name(ix, theme, Some(self.folder_arrow(ix, theme, cx)), cx)
-                        .h_full()
-                        // The arrow sticks out to the left, so the icons stay close to the edge.
-                        .ml(px(if place == 0 { -8. } else { 4. }))
-                        .into_any_element();
-                }
-                mono(self.fact(entry, column))
-                    .w(px(columns.width(column)))
-                    .flex_none()
-                    .when(place > 0, |cell| cell.pl(px(16.)))
-                    .truncate()
-                    .when(is_number(column), |cell| cell.text_right().pr(px(16.)))
-                    .text_size(px(12.))
-                    .text_color(if selected { theme.text } else { theme.muted })
-                    .into_any_element()
-            }))
+            .children(
+                columns
+                    .visible()
+                    .into_iter()
+                    .enumerate()
+                    .map(|(place, column)| {
+                        if column == Column::Name {
+                            return self
+                                .name(ix, theme, Some(self.folder_arrow(ix, theme, cx)), cx)
+                                .h_full()
+                                // The arrow sticks out to the left, so the icons stay close to the edge.
+                                .ml(px(if place == 0 { -8. } else { 4. }))
+                                .into_any_element();
+                        }
+                        mono(self.fact(entry, column))
+                            .w(px(columns.width(column)))
+                            .flex_none()
+                            .when(place > 0, |cell| cell.pl(px(16.)))
+                            .truncate()
+                            .when(is_number(column), |cell| cell.text_right().pr(px(16.)))
+                            .text_size(px(12.))
+                            .text_color(if selected { theme.text } else { theme.muted })
+                            .into_any_element()
+                    }),
+            )
     }
 
     // Columns
@@ -849,7 +857,7 @@ impl Explorer {
                     this.show_column_menu(None, event.position, window, cx);
                 }),
             );
-        for (ix, &column) in columns.shown.iter().enumerate() {
+        for (ix, column) in columns.visible().into_iter().enumerate() {
             let is_name = column == Column::Name;
             let title = self
                 .column_title(column, theme, cx)
@@ -924,7 +932,7 @@ impl Explorer {
 
     /// The line between a column and the one before it.
     fn column_edge(&self, ix: usize, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let shown = &self.settings.columns.shown;
+        let shown = self.settings.columns.visible();
         let column = shown[ix];
         // The name takes the room that is left, so a double click means its neighbor.
         let sized = if column == Column::Name {
@@ -963,7 +971,11 @@ impl Explorer {
                     this.resizing = Some(Resize {
                         column: ix,
                         from: event.position.x,
-                        widths: columns.shown.iter().map(|&c| columns.width(c)).collect(),
+                        widths: columns
+                            .visible()
+                            .iter()
+                            .map(|&c| columns.width(c))
+                            .collect(),
                     });
                 }),
             )
@@ -1042,7 +1054,11 @@ impl Explorer {
     pub(super) fn drag_edge(&mut self, at: Pixels, cx: &mut Context<Self>) {
         let Some(resize) = &self.resizing else { return };
         let mut widths = resize.widths.clone();
-        let shown = &self.settings.columns.shown;
+        let shown = self.settings.columns.visible();
+        // A plugin was switched off meanwhile.
+        if shown.len() != widths.len() {
+            return;
+        }
         let (left, right) = (resize.column - 1, resize.column);
         let (min, max) = COLUMN_WIDTH;
         let mut moved = f32::from(at - resize.from);
@@ -1056,11 +1072,9 @@ impl Explorer {
         widths[right] -= moved;
         self.change_layout(
             |settings| {
-                let columns = &mut settings.columns;
-                let sized = columns.shown.iter().copied().zip(widths.clone());
-                columns.widths = sized
-                    .filter(|(column, _)| *column != Column::Name)
-                    .collect();
+                let sized = shown.iter().copied().zip(widths.clone());
+                let sized = sized.filter(|(column, _)| *column != Column::Name);
+                settings.columns.widths.extend(sized);
             },
             cx,
         );
@@ -1362,7 +1376,9 @@ impl Explorer {
                 .child(div().flex_1().min_w_0().truncate().child(self.summary()))
                 .children(disk)
                 .child(self.view_switch(theme, cx))
-                .child(self.pane_button(theme, cx)),
+                .when(parts::is_on(Part::Previews), |bar| {
+                    bar.child(self.pane_button(theme, cx))
+                }),
         )
     }
 
@@ -1489,7 +1505,10 @@ impl Explorer {
 
 /// Columns that are aligned to the right.
 fn is_number(column: Column) -> bool {
-    matches!(column, Column::Size | Column::Items | Column::Dimensions)
+    match column {
+        Column::Plugin(column) => crate::plugins::column(column).is_some_and(|info| info.is_right),
+        column => matches!(column, Column::Size | Column::Items | Column::Dimensions),
+    }
 }
 
 struct DraggedColumn(Column);
@@ -1503,7 +1522,7 @@ pub(super) fn view_name(view: View) -> &'static str {
     }
 }
 
-pub(super) fn column_name(column: Column) -> &'static str {
+pub fn column_name(column: Column) -> &'static str {
     match column {
         Column::Name => "Name",
         Column::Size => "Size",
@@ -1517,6 +1536,9 @@ pub(super) fn column_name(column: Column) -> &'static str {
         Column::Owner => "Owner",
         Column::Permissions => "Permissions",
         Column::Target => "Link target",
+        Column::Plugin(column) => {
+            crate::plugins::column(column).map_or(column.key(), |info| info.title)
+        }
     }
 }
 

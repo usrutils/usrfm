@@ -16,6 +16,7 @@ use crate::custom_menu::{BuiltIn, MAX_DEPTH, MAX_ENTRIES, Run, ShowFor};
 use crate::icon::Icon;
 use crate::input::{Cancel, Input};
 use crate::menu_files::{Item, Kind, Problems};
+use crate::parts;
 use crate::theme::{MONO, Theme};
 use crate::widgets::{
     action_button, button, keyboard, mono, problem, segment, segments, window_glyph,
@@ -203,6 +204,7 @@ impl MenuEditor {
         let what = match &entry.run {
             Run::Command(command) => join_command(command),
             Run::Script(_) => "Script".into(),
+            Run::BuiltIn(action) if !parts::has_entry(*action) => "Switched off in Plugins".into(),
             Run::BuiltIn(action) => {
                 let (name, ..) = about(*action);
                 if name == entry.name {
@@ -969,7 +971,9 @@ impl MenuEditor {
 
     fn actions(&self, form: &Form, theme: Theme, cx: &mut Context<Self>) -> Div {
         let actions = BuiltIn::ALL.iter().copied();
-        let actions = actions.filter(|action| *action != BuiltIn::Separator);
+        let actions = actions
+            .filter(|action| *action != BuiltIn::Separator)
+            .filter(|action| parts::has_entry(*action) || *action == form.action);
         let chips = actions.map(|action| {
             let (name, ..) = about(action);
             let chosen = form.action == action;

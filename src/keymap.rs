@@ -11,7 +11,7 @@ use gpui::{
     App, KeyBinding, KeyBindingContextPredicate, KeybindingKeystroke, Keystroke, OperatingSystem,
 };
 
-use crate::actions::COMMANDS;
+use crate::actions::{COMMANDS, Command};
 use crate::settings::{Keymap, Preset};
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -200,10 +200,16 @@ pub fn keys_of(keymap: &Keymap, id: &str) -> Vec<String> {
     }
 }
 
-/// The keys of every command. No keys: the command has no shortcut.
-pub fn effective(keymap: &Keymap) -> BTreeMap<&'static str, Vec<String>> {
+/// The commands of the parts that are on.
+pub fn commands() -> impl Iterator<Item = &'static Command> {
     COMMANDS
         .iter()
+        .filter(|command| crate::parts::has_command(command.id))
+}
+
+/// The keys of every command. No keys: the command has no shortcut.
+pub fn effective(keymap: &Keymap) -> BTreeMap<&'static str, Vec<String>> {
+    commands()
         .map(|command| (command.id, keys_of(keymap, command.id)))
         .collect()
 }
@@ -343,14 +349,17 @@ pub fn bindings(keymap: &Keymap, cx: &App) -> (Vec<KeyBinding>, Vec<String>) {
     let mut bindings = Vec::new();
     let mut problems = Vec::new();
     for id in keymap.keys.keys() {
+        // An action of a plugin, which can be missing.
+        if id.contains('/') {
+            continue;
+        }
         if !COMMANDS.iter().any(|command| command.id == id) {
             problems.push(format!("The keymap has an unknown command: {id}"));
         }
     }
     // The last binding wins, so keys of the user win over keys of the preset.
-    let (own, preset): (Vec<_>, Vec<_>) = COMMANDS
-        .iter()
-        .partition(|command| keymap.keys.contains_key(command.id));
+    let (own, preset): (Vec<_>, Vec<_>) =
+        commands().partition(|command| keymap.keys.contains_key(command.id));
     for command in preset.into_iter().chain(own) {
         for keys in keys_of(keymap, command.id) {
             let Some(strokes) = same_form(&keys) else {
@@ -374,6 +383,31 @@ pub fn bindings(keymap: &Keymap, cx: &App) -> (Vec<KeyBinding>, Vec<String>) {
     (bindings, problems)
 }
 
+/// Whether no command has these keys, or the start of them.
+pub fn is_free(keymap: &Keymap, keys: &str) -> bool {
+    let Some(form) = same_form(keys) else {
+        return false;
+    };
+    let mut taken = commands().flat_map(|command| keys_of(keymap, command.id));
+    !taken.any(|other| {
+        same_form(&other).is_some_and(|other| other.starts_with(&form) || form.starts_with(&other))
+    })
+}
+
+/// The bindings for a key of a plugin. Text fields and menus keep theirs.
+pub fn plugin_bindings(keys: &str, action: &dyn gpui::Action, cx: &App) -> Vec<KeyBinding> {
+    let place = format!("{NO_INPUT} && !Menu");
+    let place = KeyBindingContextPredicate::parse(&place).ok().map(Rc::new);
+    let mut forms = vec![keys.to_string()];
+    let other = same_form(keys).and_then(|strokes| write(&strokes));
+    forms.extend(other.filter(|form| form != keys));
+    let bind = |form: String| {
+        let action = action.boxed_clone();
+        KeyBinding::load(&form, action, place.clone(), false, None, cx).ok()
+    };
+    forms.into_iter().filter_map(bind).collect()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Conflict {
     pub keys: String,
@@ -384,7 +418,7 @@ pub struct Conflict {
 /// Keys that more than one command has.
 pub fn conflicts(keymap: &Keymap) -> Vec<Conflict> {
     let mut found: Vec<Conflict> = Vec::new();
-    for command in COMMANDS {
+    for command in commands() {
         for keys in keys_of(keymap, command.id) {
             match found.iter_mut().find(|other| same(&other.keys, &keys)) {
                 Some(other) if other.commands.contains(&command.id) => {}

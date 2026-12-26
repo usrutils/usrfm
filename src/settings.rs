@@ -10,6 +10,8 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, Table};
 
+use crate::plugins::PluginColumn;
+
 pub const SIZE: (f32, f32) = (14., 32.);
 pub const THICKNESS: (f32, f32) = (0.5, 3.);
 pub const FILL: (f32, f32) = (0.05, 0.8);
@@ -44,6 +46,7 @@ pub struct Settings {
     pub keymap: Keymap,
     pub wormhole: Wormhole,
     pub preview: Preview,
+    pub plugins: Plugins,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +158,7 @@ pub enum IconColors {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
+#[serde(try_from = "String", into = "String")]
 pub enum Column {
     #[default]
     Name,
@@ -173,6 +176,46 @@ pub enum Column {
     Permissions,
     /// Where a link points to.
     Target,
+    Plugin(PluginColumn),
+}
+
+/// As in the file, in the order of `Column::ALL`.
+const COLUMN_NAMES: [&str; 12] = [
+    "name",
+    "size",
+    "kind",
+    "extension",
+    "modified",
+    "created",
+    "opened",
+    "items",
+    "dimensions",
+    "owner",
+    "permissions",
+    "target",
+];
+
+impl From<Column> for String {
+    fn from(column: Column) -> Self {
+        if let Column::Plugin(column) = column {
+            return column.key().into();
+        }
+        let ix = Column::ALL.iter().position(|known| *known == column);
+        COLUMN_NAMES[ix.unwrap_or(0)].into()
+    }
+}
+
+impl TryFrom<String> for Column {
+    type Error = String;
+
+    fn try_from(name: String) -> Result<Self, String> {
+        match COLUMN_NAMES.iter().position(|known| *known == name) {
+            Some(ix) => Ok(Self::ALL[ix]),
+            // The plugin does not have to be there.
+            None if name.contains('/') => Ok(Self::Plugin(PluginColumn::new(&name))),
+            None => Err(format!("unknown column `{name}`")),
+        }
+    }
 }
 
 impl Column {
@@ -191,10 +234,11 @@ impl Column {
         Self::Target,
     ];
 
-    /// Columns that this system can fill.
+    /// Columns that this system can fill, and those of the plugins that are on.
     pub fn available() -> impl Iterator<Item = Self> {
         let unix = |column: &Self| cfg!(unix) || !matches!(column, Self::Owner | Self::Permissions);
-        Self::ALL.into_iter().filter(unix)
+        let plugins = crate::plugins::columns().into_iter().map(Self::Plugin);
+        Self::ALL.into_iter().filter(unix).chain(plugins)
     }
 }
 
@@ -271,12 +315,24 @@ pub struct Columns {
 }
 
 impl Columns {
+    /// The shown ones, without those of plugins that are missing or off. They keep their place.
+    pub fn visible(&self) -> Vec<Column> {
+        let is_there = |column: &Column| match column {
+            Column::Plugin(column) => crate::plugins::column(*column).is_some(),
+            _ => true,
+        };
+        self.shown.iter().copied().filter(is_there).collect()
+    }
+
     pub fn width(&self, column: Column) -> f32 {
         let default = match column {
             Column::Size => 96.,
             Column::Kind | Column::Dimensions | Column::Permissions => 120.,
             Column::Extension | Column::Items | Column::Owner => 96.,
             Column::Target => 220.,
+            Column::Plugin(column) => {
+                crate::plugins::column(column).map_or(120., |info| info.width)
+            }
             _ => 152.,
         };
         self.widths.get(&column).copied().unwrap_or(default)
@@ -376,6 +432,15 @@ pub struct Preview {
     pub width: f32,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Plugins {
+    /// Folder names of the plugins that are switched on.
+    pub on: Vec<String>,
+    /// Parts of usrfm that are switched off.
+    pub off: Vec<String>,
+}
+
 impl Default for Preview {
     fn default() -> Self {
         Self {
@@ -406,6 +471,7 @@ impl Default for Settings {
             keymap: Keymap::default(),
             wormhole: Wormhole::default(),
             preview: Preview::default(),
+            plugins: Plugins::default(),
         }
     }
 }
@@ -710,6 +776,26 @@ mod tests {
         assert_eq!(settings.columns.shown, [Column::Size, Column::Name]);
         let settings = parse("[columns]\nshown = [\"size\"]").unwrap();
         assert_eq!(settings.columns.shown, [Column::Name, Column::Size]);
+    }
+
+    #[test]
+    fn columns_of_missing_plugins_stay() {
+        let old = "[columns]\nsort = \"git/state\"\nshown = [\"name\", \"git/state\"]\n\n\
+                   [columns.widths]\n\"git/state\" = 90.0\n";
+        let mut settings = parse(old).unwrap();
+        let column = Column::Plugin(PluginColumn::new("git/state"));
+        assert_eq!(settings.columns.shown, [Column::Name, column]);
+        assert_eq!(settings.columns.width(column), 90.);
+        assert_eq!(settings.columns.visible(), [Column::Name]);
+        settings.columns.shown.push(Column::Size);
+        settings.plugins.on.push("git".into());
+        let new = update(old, &settings).unwrap();
+        assert!(new.contains("\"git/state\" = 90.0"), "{new}");
+        assert_eq!(parse(&new).unwrap(), settings);
+        assert!(parse("[columns]\nsort = \"colour\"").is_err());
+        for column in Column::ALL {
+            assert_eq!(Column::try_from(String::from(column)), Ok(column));
+        }
     }
 
     #[test]

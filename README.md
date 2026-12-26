@@ -30,15 +30,16 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **Refresh:** the list follows changes made by other programs
 - **Archives:** extract zip, 7z, rar (with 7-Zip or unrar installed) and tar files; make zip, 7z and tar files with a password (zip, 7z), level and dictionary size
 - **New files:** folder, text, Markdown, and empty documents, spreadsheets and presentations for LibreOffice or Microsoft Office
-- **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder while you type, or finds names in everything below it. Typing without <kbd>Ctrl</kbd>+<kbd>F</kbd> jumps to a name
+- **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> turns the top bar into a search bar that filters the open folder while you type, or finds names in everything below it. Typing without <kbd>Ctrl</kbd>+<kbd>F</kbd> jumps to a name
 - **Selecting:** drag a box, or use <kbd>Ctrl</kbd> and <kbd>Shift</kbd> with the mouse or the arrow keys
-- **Address bar:** click it to type or paste a path, or copy the path with its button
+- **Address bar:** click it to type or paste a path, or copy the path with its button. `~`, `$HOME`, `${NAME}` and on Windows `%APPDATA%` work too
 - **Sidebar:** sections collapse, and sections and entries can be dragged into another order or hidden
 - **Own places:** add folders and drives to the sidebar and sort them into your own categories
 - **Right-click menu:** open in a terminal or as root (Linux), copy absolute or relative paths, and your own entries
 - **Properties:** permissions, file signature, checksums, image and text facts, and the disk, with export as JSON
 - **Magic Wormhole:** send files to another device with a code or QR code, and receive them
 - **Icons:** 16 icon packs, or your own as SVG files, `pack.toml`, Iconify JSON or a Linux icon theme. [docs/icon-packs.md](docs/icon-packs.md) describes the formats. Single icons can be replaced too
+- **Plugins:** programs in any language that add actions, columns and previews. [docs/plugins.md](docs/plugins.md) describes them
 - **File types:** "Image", "PNG image" or "PNG file", and your own names for other extensions
 - **Settings:** on a page that shows every change at once, or in a TOML file
 - **Quick start (Linux):** usrfm stays running after its last window, so the next one opens at once
@@ -159,6 +160,10 @@ The first build takes a while because it compiles GPUI. So far usrfm has only be
 ## Built with
 
 [Rust](https://www.rust-lang.org) and [GPUI](https://gpui.rs), the GPU-accelerated UI framework from the makers of the Zed editor.
+
+## Versions
+
+A version looks like `13.1-rwx`: release 13 with its first fix, and the letters say how far to trust it, like the permissions of a file. [docs/versions.md](docs/versions.md) explains them.
 
 ## License
 

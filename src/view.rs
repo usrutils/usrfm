@@ -148,49 +148,58 @@ impl Explorer {
                             }),
                     ),
             )
-            .child(
-                self.tool("back", Icon::Back, !self.back.is_empty(), theme)
-                    .on_click(cx.listener(|this, _, window, cx| this.go_back(&GoBack, window, cx))),
-            )
-            .child(
-                self.tool("forward", Icon::Forward, !self.forward.is_empty(), theme)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.go_forward(&GoForward, window, cx);
-                    })),
-            )
-            .child(
-                self.tool("up", Icon::Up, self.parent().is_some(), theme)
-                    .on_click(cx.listener(|this, _, window, cx| this.go_up(&GoUp, window, cx))),
-            )
-            .child(self.path_bar(theme, window, cx))
-            .child(
-                self.tool(
-                    "search",
-                    Icon::Search,
-                    matches!(self.page, Page::Folder(_)),
-                    theme,
-                )
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.open_search(&StartSearch, window, cx);
-                })),
-            )
-            .child(self.tool("hidden", eye, true, theme).on_click(cx.listener(
-                |this, _, window, cx| {
-                    this.toggle_hidden(&ToggleHidden, window, cx);
-                },
-            )))
-            .child(
-                self.tool("refresh", Icon::Refresh, true, theme)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.refresh(&Refresh, window, cx);
-                    })),
-            )
-            .child(
-                self.tool("settings", Icon::Settings, true, theme)
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_settings(&OpenSettings, window, cx);
-                    })),
-            )
+            .map(|bar| match self.search_bar(theme, window, cx) {
+                Some(search) => bar.child(search),
+                None => bar
+                    .child(
+                        self.tool("back", Icon::Back, !self.back.is_empty(), theme)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.go_back(&GoBack, window, cx)
+                                }),
+                            ),
+                    )
+                    .child(
+                        self.tool("forward", Icon::Forward, !self.forward.is_empty(), theme)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.go_forward(&GoForward, window, cx);
+                            })),
+                    )
+                    .child(
+                        self.tool("up", Icon::Up, self.parent().is_some(), theme)
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.go_up(&GoUp, window, cx)),
+                            ),
+                    )
+                    .child(self.path_bar(theme, window, cx))
+                    .child(
+                        self.tool(
+                            "search",
+                            Icon::Search,
+                            matches!(self.page, Page::Folder(_)),
+                            theme,
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_search(&StartSearch, window, cx);
+                        })),
+                    )
+                    .child(self.tool("hidden", eye, true, theme).on_click(cx.listener(
+                        |this, _, window, cx| {
+                            this.toggle_hidden(&ToggleHidden, window, cx);
+                        },
+                    )))
+                    .child(
+                        self.tool("refresh", Icon::Refresh, true, theme)
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.refresh(&Refresh, window, cx);
+                            })),
+                    )
+                    .child(self.tool("settings", Icon::Settings, true, theme).on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.open_settings(&OpenSettings, window, cx);
+                        }),
+                    )),
+            })
             .children(window_buttons(theme, window).map(|buttons| div().ml(px(14.)).child(buttons)))
     }
 

@@ -11,6 +11,7 @@ mod fields;
 mod icons;
 pub mod menu_editor;
 mod opening;
+mod plugins;
 mod sidebar;
 mod sidebar_editor;
 mod single_icons;
@@ -33,6 +34,7 @@ use crate::format;
 use crate::icon::{Icon, IconSet, installed_themes};
 use crate::keymap_page::{Changed, KeymapPage};
 use crate::motion::fade_in;
+use crate::parts::{self, Part};
 use crate::path_dialog::Wanted;
 use crate::settings::{Column, Settings, Unit, Units, View as FolderView};
 use crate::theme::Theme;
@@ -78,6 +80,7 @@ categories! {
     Start "Start" Home,
     Keymap "Keymap" Text,
     Menu "Right-click menu" Menu,
+    Plugins "Plugins" Usb,
     File "Settings file" Code,
     About "About" Info,
 }
@@ -105,6 +108,8 @@ pub struct View {
     pub menu: Entity<MenuEditor>,
     _menu_changes: Subscription,
     sidebar: sidebar_editor::State,
+    /// Plugins whose log is open.
+    plugin_logs: std::collections::HashSet<String>,
 }
 
 impl View {
@@ -150,6 +155,7 @@ impl View {
             menu,
             _menu_changes: menu_changes,
             sidebar: sidebar_editor::State::new(cx),
+            plugin_logs: Default::default(),
         }
     }
 }
@@ -281,6 +287,7 @@ impl Explorer {
             // Has its own heading and scrolling.
             Category::Keymap => Vec::new(),
             Category::Menu => self.menu_settings(narrow, theme, cx),
+            Category::Plugins => self.plugin_settings(narrow, theme, cx),
             Category::File => self.settings_file(theme, cx),
             Category::About => self.about(theme, window, cx),
         };
@@ -625,7 +632,7 @@ impl Explorer {
             theme,
             cx,
         );
-        let rows = vec![
+        let mut rows = vec![
             wide_setting("View", "How folders are shown", views, narrow, theme).into_any_element(),
             setting(
                 "Remember the view of each folder",
@@ -677,18 +684,23 @@ impl Explorer {
                     .child(self.toggle("recent", |s| &mut s.recent, theme, cx)),
             )
             .into_any_element(),
-            setting("Wormhole servers", servers, theme)
-                .child(
-                    action_button("Ask again", false, asked, theme).when(asked, |button| {
-                        button.on_click(cx.listener(|this, _, _, cx| {
-                            this.change(|settings| settings.wormhole.asked = false, cx);
-                        }))
-                    }),
-                )
-                .into_any_element(),
         ];
+        if parts::is_on(Part::Wormhole) {
+            rows.push(
+                setting("Wormhole servers", servers, theme)
+                    .child(
+                        action_button("Ask again", false, asked, theme).when(asked, |button| {
+                            button.on_click(cx.listener(|this, _, _, cx| {
+                                this.change(|settings| settings.wormhole.asked = false, cx);
+                            }))
+                        }),
+                    )
+                    .into_any_element(),
+            );
+        }
         vec![
             settings_panel(rows, theme).into_any_element(),
+            settings_panel(vec![self.column_settings(theme, cx)], theme).into_any_element(),
             settings_panel(sizes, theme).into_any_element(),
             settings_panel(self.type_settings(narrow, theme, cx), theme).into_any_element(),
         ]

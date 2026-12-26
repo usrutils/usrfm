@@ -513,7 +513,7 @@ impl KeymapPage {
 
     fn commands(&self, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut groups: Vec<(&'static str, Vec<&'static Command>)> = Vec::new();
-        for command in COMMANDS.iter().filter(|command| self.is_shown(command)) {
+        for command in keymap::commands().filter(|command| self.is_shown(command)) {
             match groups.last_mut() {
                 Some((group, commands)) if *group == command.group => commands.push(command),
                 _ => groups.push((command.group, vec![command])),

@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+
+name = "Git status"
+version = "1.0"
+description = "Shows which files are new or changed since the last commit."
+author = "usrutils"
+homepage = "https://github.com/usrutils/usrfm"
+command = ["python3", "main.py"]
+
+[[columns]]
+id = "state"
+title = "Git"
+width = 104
+# A commit changes the state, but not the file.
+cache = false

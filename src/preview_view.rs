@@ -18,7 +18,8 @@ use crate::highlight::Spans;
 use crate::icon::Icon;
 use crate::markdown::{Block, Rich};
 use crate::motion::spring;
-use crate::preview::{self, Body, Event, Loaded, Request};
+use crate::parts::{self, Part};
+use crate::preview::{Body, Event, Loaded, Request};
 use crate::settings::{PREVIEW_WIDTH, Preview};
 use crate::theme::MONO;
 use crate::widgets::{button, mono, tip, window_glyph};
@@ -84,6 +85,11 @@ impl Previews {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn loaded(&self) -> Option<&Loaded> {
+        self.loaded.as_ref()
+    }
+
     fn on_event(&mut self, event: Event) {
         match event {
             Event::Loaded(loaded) => {
@@ -103,7 +109,8 @@ impl Explorer {
     /// Before each frame: decides if the pane fits, and starts to read what is missing.
     pub(super) fn prepare_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let is_folder = matches!(self.page, Page::Folder(_));
-        let wants_pane = is_folder && self.settings.preview.pane;
+        let is_on = parts::is_on(Part::Previews);
+        let wants_pane = is_folder && is_on && self.settings.preview.pane;
         self.previews.pane = self.pane_room().filter(|_| wants_pane).map(|room| {
             let width = self.settings.preview.width;
             width.min(room)
@@ -152,10 +159,8 @@ impl Explorer {
             return min;
         }
         let columns = &self.settings.columns;
-        let others = columns
-            .shown
-            .iter()
-            .filter(|c| **c != settings::Column::Name);
+        let others = columns.visible();
+        let others = others.iter().filter(|c| **c != settings::Column::Name);
         let widths: f32 = others.map(|column| columns.width(*column)).sum();
         (widths + NAME).clamp(min, max)
     }
@@ -172,9 +177,7 @@ impl Explorer {
         previews.started = version;
         previews.working += 1;
         let (sender, events) = smol::channel::unbounded();
-        let thumbs = self.thumbs.clone();
-        let reading =
-            cx.background_spawn(async move { preview::load(&request, thumbs.as_ref(), &sender) });
+        let reading = self.read_preview(request, sender, cx);
         self.previews.listener = Some(cx.spawn(async move |this, cx| {
             while let Ok(event) = events.recv().await {
                 let shown = this.update(cx, |this, cx| {
@@ -210,6 +213,9 @@ impl Explorer {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !parts::is_on(Part::Previews) {
+            return;
+        }
         if !self.has_preview_pane() && self.pane_room().is_none() {
             let key = first_key(&self.settings.keymap, "preview");
             let hint = key.map(|key| format!(" {key} shows a large preview."));
@@ -478,7 +484,7 @@ impl Explorer {
     }
 
     pub(super) fn open_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.shown.is_empty() {
+        if self.shown.is_empty() || !parts::is_on(Part::Previews) {
             return;
         }
         if self.selected_entry().is_none() {
@@ -489,6 +495,11 @@ impl Explorer {
         self.previews.looks += 1;
         window.focus(&self.previews.focus, cx);
         cx.notify();
+    }
+
+    /// At once and in every window, when previews are switched off.
+    pub(super) fn drop_look(&mut self) -> bool {
+        self.previews.look.take().is_some()
     }
 
     fn close_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -758,7 +769,8 @@ impl Explorer {
             // Only large pictures take long enough to see this.
             None => self.waiting(place, entry, theme),
             Some(Body::None) => self.large_icon(place, entry, None, theme),
-            Some(Body::Note(note)) => self.large_icon(place, entry, Some(note), theme),
+            Some(Body::Note(note)) => self.large_icon(place, entry, Some((*note).into()), theme),
+            Some(Body::Message(text)) => self.large_icon(place, entry, Some(text.clone()), theme),
             Some(Body::Picture(picture)) => centered()
                 .p(px(if place == Place::Pane { 16. } else { 20. }))
                 // The decoded picture is dropped with the next preview.
@@ -803,7 +815,7 @@ impl Explorer {
         &self,
         place: Place,
         entry: &Entry,
-        note: Option<&'static str>,
+        note: Option<SharedString>,
         theme: Theme,
     ) -> AnyElement {
         centered()

@@ -847,7 +847,11 @@ impl Target {
     }
 
     fn fits(&self, entry: &Entry) -> bool {
-        let kind = match entry.show_for {
+        self.suits(entry.show_for, &entry.extensions)
+    }
+
+    fn suits(&self, show_for: ShowFor, extensions: &[String]) -> bool {
+        let kind = match show_for {
             ShowFor::Any => true,
             ShowFor::Selection => !self.empty,
             ShowFor::Empty => self.empty,
@@ -856,11 +860,28 @@ impl Target {
         };
         let matches = |path: &PathBuf| {
             let extension = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-            extension.is_some_and(|extension| entry.extensions.contains(&extension))
+            extension.is_some_and(|extension| extensions.contains(&extension))
         };
-        kind && (entry.extensions.is_empty()
+        kind && (extensions.is_empty()
             || (self.kinds() == (true, false) && self.paths.iter().all(matches)))
     }
+}
+
+/// For entries from elsewhere: which of them fit the selection. Each is what it is shown for and
+/// its extensions.
+pub fn which_fit<'a>(
+    entries: impl Iterator<Item = (ShowFor, &'a [String])>,
+    paths: &[PathBuf],
+) -> Vec<bool> {
+    let target = Target {
+        paths: paths.into(),
+        dir: Path::new("").into(),
+        empty: paths.is_empty(),
+        kinds: OnceCell::new(),
+    };
+    entries
+        .map(|(show_for, extensions)| target.suits(show_for, extensions))
+        .collect()
 }
 
 type OnBuiltIn = Rc<dyn Fn(BuiltIn, &mut Window, &mut App)>;
@@ -905,6 +926,10 @@ fn build(
             let items = build(nodes, target, state, on_built_in, on_error);
             (!items.is_empty()).then(|| Item::submenu(name.clone(), items))
         }
+        Node::Entry(Entry {
+            run: Run::BuiltIn(action),
+            ..
+        }) if !crate::parts::has_entry(*action) => None,
         Node::Entry(entry) if !target.fits(entry) => None,
         Node::Entry(entry)
             if entry.run == Run::BuiltIn(BuiltIn::OpenAsRoot) && !state.can_open_as_root =>

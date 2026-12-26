@@ -132,6 +132,13 @@ pub fn listen(cx: &mut App) {
         inode,
         outdated: false,
     });
+    cx.on_app_quit(|cx| {
+        if is_ours(cx) {
+            fs::remove_file(&cx.global::<Resident>().socket).ok();
+        }
+        async {}
+    })
+    .detach();
     let (sender, messages) = smol::channel::unbounded();
     thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -215,9 +222,14 @@ pub fn stay(cx: &mut App) -> bool {
 }
 
 fn is_reachable(cx: &App) -> bool {
+    is_ours(cx) && !cx.global::<Resident>().outdated
+}
+
+/// The socket is still the one this usrfm made.
+fn is_ours(cx: &App) -> bool {
     cx.try_global::<Resident>().is_some_and(|resident| {
         let socket = fs::symlink_metadata(&resident.socket);
-        !resident.outdated && socket.is_ok_and(|socket| socket.ino() == resident.inode)
+        socket.is_ok_and(|socket| socket.ino() == resident.inode)
     })
 }
 
