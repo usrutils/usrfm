@@ -1063,6 +1063,9 @@ impl Render for Explorer {
         };
         self.list_width = window.viewport_size().width - shadow - px(view::SIDEBAR + 10.);
         self.focus_after_switch(window, cx);
+        if self.page == Page::Settings {
+            self.look_for_programs(cx);
+        }
         self.prepare_preview(window, cx);
         self.continue_rename(window, cx);
         let page = match self.page {

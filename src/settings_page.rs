@@ -95,6 +95,8 @@ pub struct View {
     /// Where the pack button is, to place its list.
     pack_button: Rc<Cell<Bounds<Pixels>>>,
     fields: [TextField; Field::ALL.len()],
+    /// Whether `icon_themes` and `apps` were asked for.
+    has_looked: bool,
     /// Icon themes of the desktop, by name.
     icon_themes: Vec<(String, PathBuf)>,
     /// The icon that gets another drawing.
@@ -120,17 +122,6 @@ impl View {
         cx: &mut Context<Explorer>,
     ) -> Self {
         let keymap = cx.new(|cx| KeymapPage::new(settings.keymap.clone(), icons, window, cx));
-        let themes = cx.background_spawn(async { (installed_themes(), apps::installed()) });
-        cx.spawn(async move |this, cx| {
-            let (themes, apps) = themes.await;
-            this.update(cx, |this, cx| {
-                this.settings_view.icon_themes = themes;
-                this.settings_view.apps = apps;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
         let changes = cx.subscribe(&keymap, |this, _, event: &Changed, cx| {
             this.change(|settings| settings.keymap = event.0.clone(), cx);
         });
@@ -146,6 +137,7 @@ impl View {
             narrow: Rc::default(),
             pack_button: Rc::default(),
             fields: Field::ALL.map(|field| TextField::new(field, settings, cx)),
+            has_looked: false,
             icon_themes: Vec::new(),
             single_icon: None,
             apps: Vec::new(),
@@ -180,6 +172,24 @@ impl Explorer {
         let (keymap, icons) = (self.settings.keymap.clone(), self.icons.clone());
         let page = self.settings_view.keymap.clone();
         page.update(cx, |page, cx| page.set(keymap, icons, cx));
+    }
+
+    /// Finds icon themes and programs when the settings open first, so other windows do not wait.
+    pub fn look_for_programs(&mut self, cx: &mut Context<Self>) {
+        if std::mem::replace(&mut self.settings_view.has_looked, true) {
+            return;
+        }
+        let found = cx.background_spawn(async { (installed_themes(), apps::installed()) });
+        cx.spawn(async move |this, cx| {
+            let (themes, apps) = found.await;
+            this.update(cx, |this, cx| {
+                this.settings_view.icon_themes = themes;
+                this.settings_view.apps = apps;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     fn open_category(&mut self, category: Category, cx: &mut Context<Self>) {
