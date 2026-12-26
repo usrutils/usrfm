@@ -43,6 +43,8 @@ install -D -m 644 -- "$root/assets/logo/usrfm-icon-dark.svg" "$icons/scalable/ap
 # A literal % is written as %%.
 command=
 path=$prefix/bin/usrfm
+# These are backslashes, not escaped quotes.
+# shellcheck disable=SC1003
 for ((i = 0; i < ${#path}; i++)); do
     char=${path:i:1}
     case $char in
