@@ -790,6 +790,8 @@ impl FtpServer {
                     if command == "STOR" {
                         let mut content = Vec::new();
                         stream.read_to_end(&mut content).await?;
+                        // Like a busy server: the file is there later than the line is closed.
+                        tokio::time::sleep(Duration::from_millis(100)).await;
                         fs::write(&path, content)?;
                     } else {
                         stream.write_all(&source).await?;

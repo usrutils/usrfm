@@ -316,6 +316,8 @@ fn cancel_leaves_no_half_files() {
             };
             assert!(report.cancelled);
         }
+        // A server that is slow could still write what it got.
+        std::thread::sleep(std::time::Duration::from_millis(300));
         assert!(big.exists());
         assert_eq!(here.names("in"), [""; 0]);
         assert_eq!(remote.names(), ["big back"]);

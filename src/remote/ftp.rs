@@ -30,6 +30,8 @@ const PART: usize = 256 * 1024;
 const LONG: Duration = Duration::from_secs(600);
 /// After such a break the server may have closed the connection.
 const IDLE: Duration = Duration::from_secs(20);
+/// Waiting for the answer to a transfer that was cancelled.
+const LAST_WORD: Duration = Duration::from_secs(3);
 /// Links whose target is looked at in one folder.
 const LINKS: usize = 50;
 
@@ -497,16 +499,24 @@ impl Source for Ftp {
                 };
                 let mut data = patient(open, PATIENCE, step).await?;
                 let mut part = vec![0; PART];
-                loop {
-                    let count = from.read(&mut part).map_err(|error| local(&error))?;
-                    if count == 0 {
-                        break;
+                let sent = async {
+                    loop {
+                        let count = from.read(&mut part).map_err(|error| local(&error))?;
+                        if count == 0 {
+                            break Ok(());
+                        }
+                        let write = async {
+                            data.write_all(&part[..count]).await.map_err(|error| describe(&error))
+                        };
+                        patient(write, PATIENCE, step).await?;
+                        go_on(step, count as u64)?;
                     }
-                    let write = async {
-                        data.write_all(&part[..count]).await.map_err(|error| describe(&error))
-                    };
-                    patient(write, PATIENCE, step).await?;
-                    go_on(step, count as u64)?;
+                }
+                .await;
+                if let Err(error) = sent {
+                    // The server may write the file only now. Whoever removes it has to come later.
+                    tokio::time::timeout(LAST_WORD, data.finish()).await.ok();
+                    return Err(error);
                 }
                 let finish = async {
                     data.flush().await.map_err(|error| describe(&error))?;
