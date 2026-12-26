@@ -597,6 +597,12 @@ impl Explorer {
             .overflow_hidden()
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press))
             .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(|this, event: &MouseDownEvent, _, cx| {
+                    this.open_entry_in_tab(this.cell_at(event.position), cx);
+                }),
+            )
+            .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     let ix = this.cell_at(event.position);
@@ -1279,6 +1285,10 @@ impl Explorer {
                         }),
                     )
                     .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |this, _, _, cx| this.open_entry_in_tab(Some(ix), cx)),
+                    )
+                    .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             this.press_right(Some(ix), event.position, window, cx);
@@ -1301,6 +1311,12 @@ impl Explorer {
                         MouseButton::Left,
                         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
                             this.press_cell(Some(current), event, window, cx);
+                        }),
+                    )
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(move |this, _, _, cx| {
+                            this.open_entry_in_tab(Some(current), cx)
                         }),
                     )
                     .on_mouse_down(

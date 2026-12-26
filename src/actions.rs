@@ -18,6 +18,11 @@ actions!(
         Open,
         OpenTerminal,
         NewWindow,
+        NewTab,
+        CloseTab,
+        ReopenTab,
+        NextTab,
+        PreviousTab,
         ShowMenu,
         CopyPath,
         CopyRelativePath,
@@ -86,6 +91,13 @@ commands! {
         EditAddress "address" "Edit address",
         StartSearch "search" "Search",
         Refresh "refresh" "Refresh",
+    }
+    "Tabs" {
+        NewTab "new-tab" "New tab",
+        CloseTab "close-tab" "Close tab",
+        ReopenTab "reopen-tab" "Reopen closed tab",
+        NextTab "next-tab" "Next tab",
+        PreviousTab "previous-tab" "Previous tab",
     }
     "Files" {
         Open "open" "Open",

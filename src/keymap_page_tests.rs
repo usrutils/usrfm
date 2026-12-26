@@ -52,7 +52,7 @@ fn open(keymap: Keymap, cx: &mut TestAppContext) -> (Entity<Host>, &mut VisualTe
         }
     });
     // Tall enough to show every row.
-    cx.simulate_resize(size(px(900.), px(2600.)));
+    cx.simulate_resize(size(px(900.), px(3200.)));
     cx.run_until_parked();
     (host, cx)
 }

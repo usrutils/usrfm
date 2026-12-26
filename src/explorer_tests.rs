@@ -1117,3 +1117,102 @@ fn file_types_get_own_names(cx: &mut TestAppContext) {
     click(cx, "remove type abc");
     assert_eq!(names(cx).into_keys().collect::<Vec<_>>(), ["xyz"]);
 }
+
+/// The pages of all tabs, and which one is open.
+fn tabs(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> (Vec<Page>, usize) {
+    view.read_with(cx, |this, _| this.tab_pages())
+}
+
+fn middle_click(cx: &mut VisualTestContext, name: &'static str) {
+    let bounds = cx
+        .debug_bounds(name)
+        .unwrap_or_else(|| panic!("{name} is not drawn"));
+    cx.simulate_mouse_down(bounds.center(), MouseButton::Middle, Modifiers::default());
+    cx.simulate_mouse_up(bounds.center(), MouseButton::Middle, Modifiers::default());
+    cx.run_until_parked();
+}
+
+#[gpui::test]
+fn a_middle_click_opens_and_closes_tabs(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page(""), cx);
+    assert!(cx.debug_bounds("tab 0").is_none());
+    // Files do not open in a tab, and folders open behind the open one.
+    middle_click(cx, "row 1");
+    assert_eq!(tabs(&view, cx).0.len(), 1);
+    middle_click(cx, "row 0");
+    middle_click(cx, "up");
+    let above = Page::Folder(files.0.clone());
+    let all = vec![files.page(""), files.page("sub"), above.clone()];
+    assert_eq!(tabs(&view, cx), (all, 0));
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+
+    click(cx, "tab 1");
+    assert_eq!(page(&view, cx), files.page("sub"));
+    assert_eq!(names(&view, cx), ["deep"]);
+    middle_click(cx, "tab 0");
+    assert_eq!(tabs(&view, cx), (vec![files.page("sub"), above.clone()], 0));
+    click(cx, "close tab 0");
+    assert_eq!(tabs(&view, cx), (vec![above], 0));
+    assert!(cx.debug_bounds("tab 0").is_none());
+}
+
+#[gpui::test]
+fn every_tab_keeps_its_place(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page(""), cx);
+    cx.simulate_keystrokes("down enter");
+    cx.run_until_parked();
+    cx.simulate_keystrokes("alt-up down down");
+    let selected = |view: &Entity<Explorer>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |this, _| (this.selected_paths(), this.back.len()))
+    };
+    let before = selected(&view, cx);
+    assert_eq!(before.1, 2);
+
+    cx.simulate_keystrokes("ctrl-t");
+    cx.run_until_parked();
+    assert_eq!(selected(&view, cx), (vec![], 0));
+    cx.simulate_keystrokes("alt-home ctrl-shift-tab");
+    cx.run_until_parked();
+    assert_eq!(selected(&view, cx), before);
+    // What changed in the meantime is there, and the selection is still the same file.
+    cx.simulate_keystrokes("ctrl-tab");
+    cx.run_until_parked();
+    assert_eq!(page(&view, cx), Page::Computer);
+    fs::write(files.0.join("files/Z.txt"), "").unwrap();
+    fs::write(files.0.join("files/0.txt"), "").unwrap();
+    cx.simulate_keystrokes("ctrl-tab");
+    cx.run_until_parked();
+    assert_eq!(names(&view, cx), ["sub", "0.txt", "a.txt", "Z.txt"]);
+    assert_eq!(selected(&view, cx), before);
+
+    // A closed tab comes back at its place, with its history.
+    cx.simulate_keystrokes("ctrl-w");
+    cx.run_until_parked();
+    assert_eq!(tabs(&view, cx), (vec![Page::Computer], 0));
+    cx.simulate_keystrokes("ctrl-shift-t");
+    cx.run_until_parked();
+    assert_eq!(tabs(&view, cx), (vec![files.page(""), Page::Computer], 0));
+    assert_eq!(selected(&view, cx), before);
+}
+
+#[gpui::test]
+fn tabs_can_be_dragged(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page(""), cx);
+    middle_click(cx, "row 0");
+    let from = cx.debug_bounds("tab 0").unwrap().center();
+    let to = cx.debug_bounds("tab 1").unwrap().center();
+    let none = Modifiers::default();
+    cx.simulate_mouse_down(from, MouseButton::Left, none);
+    cx.simulate_mouse_move(from + point(px(20.), px(0.)), Some(MouseButton::Left), none);
+    cx.simulate_mouse_move(to, Some(MouseButton::Left), none);
+    cx.simulate_mouse_up(to, MouseButton::Left, none);
+    cx.run_until_parked();
+    assert_eq!(
+        tabs(&view, cx),
+        (vec![files.page("sub"), files.page("")], 1)
+    );
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+}

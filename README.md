@@ -71,6 +71,7 @@ Most testing so far was on Linux. The files for Windows and macOS are not signed
 
 Also in there:
 
+- **Tabs:** a middle click opens a folder in a new one, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> brings a closed one back
 - **Archives:** extract zip, 7z, rar and tar files, and make zip, 7z and tar files, with a password if you like
 - **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder while you type, or finds names in everything below it
 - **Undo:** <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back copying, moving, renaming and deleting
@@ -95,7 +96,7 @@ Also in there:
 
 ## Planned
 
-- Tabs and a split view
+- A split view
 - A queue for transfers that you can pause
 - Opening archives like folders
 - An own icon for one folder

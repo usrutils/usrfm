@@ -216,12 +216,14 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         self.loading = false;
+        let offset = self.held_scroll();
         // The indexes belong to the old entries, so look the paths up again.
         let selected = self.selected_paths();
         let mut selected: std::collections::HashSet<_> = selected
             .into_iter()
             .chain(self.select_path.take())
             .chain(std::mem::take(&mut self.work.select))
+            .chain(std::mem::take(&mut self.select_made))
             .collect();
         self.expanded.clear();
         self.found = None;
@@ -268,6 +270,9 @@ impl Explorer {
         self.cursor = self.selected.first().copied();
         self.anchor = self.cursor.unwrap_or(0);
         self.scroll_to_cursor();
+        if let Some(offset) = offset {
+            self.hold_scroll(offset);
+        }
         self.watch_folders(cx);
         self.search_again(cx);
     }

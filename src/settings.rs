@@ -389,6 +389,8 @@ pub enum StartPage {
 #[serde(default)]
 pub struct Opening {
     pub single_click: bool,
+    /// Shows a new tab at once, instead of opening it behind the open one.
+    pub tabs_in_front: bool,
     /// Command that opens a terminal. Empty: find the terminal of the system.
     pub terminal: Vec<String>,
     /// Command by file extension, without the dot. Others open in the default program.

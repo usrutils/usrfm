@@ -38,6 +38,11 @@ const USRFM: Table = &[
     ("open", &["enter"]),
     ("terminal", &["ctrl-alt-t"]),
     ("new-window", &["ctrl-n"]),
+    ("new-tab", &["ctrl-t"]),
+    ("close-tab", &["ctrl-w"]),
+    ("reopen-tab", &["ctrl-shift-t"]),
+    ("next-tab", &["ctrl-tab"]),
+    ("previous-tab", &["ctrl-shift-tab"]),
     ("preview", &["space"]),
     ("menu", &["menu", "shift-f10"]),
     ("copy-path", &["ctrl-shift-c"]),
@@ -98,6 +103,9 @@ const MACOS: Table = &[
     ("refresh", &["cmd-r"]),
     ("open", &["cmd-down", "cmd-o"]),
     ("new-window", &["cmd-n"]),
+    ("new-tab", &["cmd-t"]),
+    ("close-tab", &["cmd-w"]),
+    ("reopen-tab", &["cmd-shift-t"]),
     ("preview", &["space", "cmd-y"]),
     ("menu", &["ctrl-enter"]),
     ("copy-path", &["cmd-alt-c"]),
@@ -154,6 +162,8 @@ const VIM: Table = &[
     ("extend-left", &["shift-h", "shift-left"]),
     ("extend-right", &["shift-l", "shift-right"]),
     ("hidden", &["z h", "ctrl-h"]),
+    ("next-tab", &["g t", "ctrl-tab"]),
+    ("previous-tab", &["g shift-t", "ctrl-shift-tab"]),
 ];
 
 fn find(table: Table, id: &str) -> Option<&'static [&'static str]> {
@@ -172,6 +182,10 @@ fn preset_keys(preset: Preset, id: &str, mac: bool) -> Vec<String> {
     match (preset, mac) {
         // The system hides the app with cmd-h.
         (Preset::Usrfm, true) if id == "hidden" => vec!["cmd-shift-.".into()],
+        // The system switches between apps with cmd-tab.
+        (Preset::Usrfm, true) if id.ends_with("-tab") && base[0].ends_with("-tab") => {
+            keys.map(|key| key.to_string()).collect()
+        }
         (Preset::Usrfm, true) => keys.map(|key| key.replace("ctrl-", "cmd-")).collect(),
         (Preset::Macos, false) => keys.map(|key| without_cmd(key)).collect(),
         _ => keys.map(|key| key.to_string()).collect(),

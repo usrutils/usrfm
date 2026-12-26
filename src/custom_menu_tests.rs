@@ -123,8 +123,9 @@ fn standard_menu_fits_the_selection() {
             "Properties",
         ]
     );
-    assert_eq!(files.shown(&nodes, &["sub"])[2], "Open in new window");
-    assert_eq!(files.shown(&nodes, &["sub"])[5], "Add to sidebar");
+    assert_eq!(files.shown(&nodes, &["sub"])[2], "Open in new tab");
+    assert_eq!(files.shown(&nodes, &["sub"])[3], "Open in new window");
+    assert_eq!(files.shown(&nodes, &["sub"])[6], "Add to sidebar");
     assert_eq!(
         files.shown(&nodes, &[]),
         [
@@ -136,6 +137,7 @@ fn standard_menu_fits_the_selection() {
             "New/Spreadsheet",
             "New/Presentation",
             "--",
+            "Open in new tab",
             "Open in new window",
             "Open in terminal",
             "Open as root",

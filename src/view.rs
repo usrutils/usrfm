@@ -153,6 +153,14 @@ impl Explorer {
                 None => bar
                     .child(
                         self.tool("back", Icon::Back, !self.back.is_empty(), theme)
+                            .on_mouse_down(
+                                MouseButton::Middle,
+                                cx.listener(|this, _, _, cx| {
+                                    if let Some(page) = this.back.last().cloned() {
+                                        this.open_tab(page, cx);
+                                    }
+                                }),
+                            )
                             .on_click(
                                 cx.listener(|this, _, window, cx| {
                                     this.go_back(&GoBack, window, cx)
@@ -161,12 +169,28 @@ impl Explorer {
                     )
                     .child(
                         self.tool("forward", Icon::Forward, !self.forward.is_empty(), theme)
+                            .on_mouse_down(
+                                MouseButton::Middle,
+                                cx.listener(|this, _, _, cx| {
+                                    if let Some(page) = this.forward.last().cloned() {
+                                        this.open_tab(page, cx);
+                                    }
+                                }),
+                            )
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.go_forward(&GoForward, window, cx);
                             })),
                     )
                     .child(
                         self.tool("up", Icon::Up, self.parent().is_some(), theme)
+                            .on_mouse_down(
+                                MouseButton::Middle,
+                                cx.listener(|this, _, _, cx| {
+                                    if let Some(page) = this.parent() {
+                                        this.open_tab(page, cx);
+                                    }
+                                }),
+                            )
                             .on_click(
                                 cx.listener(|this, _, window, cx| this.go_up(&GoUp, window, cx)),
                             ),
@@ -266,13 +290,9 @@ impl Explorer {
             }))
     }
 
-    fn crumb_bar(
-        &self,
-        theme: Theme,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let crumbs = match &self.page {
+    /// The folders on the way to the page. The last one is the page itself.
+    pub(super) fn crumbs_of(&self, page: &Page) -> Vec<(SharedString, Page)> {
+        match page {
             Page::Computer => vec![("My PC".into(), Page::Computer)],
             Page::Settings => vec![("Settings".into(), Page::Settings)],
             Page::Remote(dir) => self.server_crumbs(dir),
@@ -287,7 +307,16 @@ impl Explorer {
                 let home = home.as_deref().filter(|_| !name.is_empty());
                 crumbs(dir, home.map(|home| (home, &*name)))
             }
-        };
+        }
+    }
+
+    fn crumb_bar(
+        &self,
+        theme: Theme,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let crumbs = self.crumbs_of(&self.page);
         let room = f32::from(window.viewport_size().width) - BESIDE_CRUMBS;
         let lengths = crumbs.iter().map(|(name, _)| name.chars().count());
         let skipped = crumbs.len() - crumbs_that_fit(&lengths.collect::<Vec<_>>(), room);
@@ -335,6 +364,7 @@ impl Explorer {
                     .text_color(theme.muted)
                     .cursor_pointer()
                     .hover(|crumb| crumb.bg(theme.hover).text_color(theme.text))
+                    .on_mouse_down(MouseButton::Middle, self.tab_click(page.clone(), cx))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
                         this.go(page.clone(), cx);
@@ -591,6 +621,7 @@ impl Explorer {
                     .items_center()
                     .child(div().w_full().truncate().child(name)),
             )
+            .on_mouse_down(MouseButton::Middle, self.tab_click(page.clone(), cx))
             .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx)))
     }
 }

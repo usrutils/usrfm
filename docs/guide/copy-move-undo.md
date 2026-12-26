@@ -18,6 +18,12 @@ Files can go from one usrfm window to another, and to and from other programs.
 
 A drag moves files. Hold <kbd>Ctrl</kbd> to copy them, or <kbd>Option</kbd> on a Mac. The text beside the pointer says what will happen. Drop folders on the sidebar to add them there.
 
+### To and from other programs
+
+You can drop files from other programs on usrfm. They are copied, because the other program may still need them. On Linux with Wayland, hold <kbd>Ctrl</kbd> to move them.
+
+On Linux with Wayland you can also drag files out of the usrfm window, for example into a mail, a chat or another file manager. On X11, Windows and macOS this does not work yet, because the UI framework cannot do it there.
+
 The **New** submenu of the right-click menu makes a folder, a text file, a Markdown file, or an empty document, spreadsheet or presentation in OpenDocument format.
 
 ## When a name is taken

@@ -162,6 +162,7 @@ Your own entries are files, see [Sidebar](../customize/sidebar.md).
 | Key | Default | Values |
 |---|---|---|
 | `single_click` | `false` | Open with one click |
+| `tabs_in_front` | `false` | Show a new tab at once, instead of opening it in the background |
 | `terminal` | `[]` | The command for "Open in terminal", such as `["kitty", "--single-instance"]`. Empty: usrfm finds one |
 
 Without a command, usrfm on Linux tries the variable `TERMINAL`, `xdg-terminal-exec`, the terminal chosen in KDE, and then common terminals.

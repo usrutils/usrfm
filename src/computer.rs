@@ -241,6 +241,7 @@ impl Explorer {
             )
             .tooltip(tip(disk.path.to_string_lossy().into_owned()))
             .on_mouse_down(MouseButton::Right, self.place_menu(&disk.path, cx))
+            .on_mouse_down(MouseButton::Middle, self.tab_click(page.clone(), cx))
             .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx)))
     }
 
@@ -275,6 +276,7 @@ impl Explorer {
                     ),
             )
             .on_mouse_down(MouseButton::Right, self.place_menu(&place.path, cx))
+            .on_mouse_down(MouseButton::Middle, self.tab_click(page.clone(), cx))
             .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx)))
     }
 
@@ -340,6 +342,12 @@ impl Explorer {
                     ),
             )
             .on_mouse_down(MouseButton::Right, self.place_menu(path, cx))
+            .when(is_dir, |row| {
+                row.on_mouse_down(
+                    MouseButton::Middle,
+                    self.tab_click(Page::Folder(path.to_path_buf()), cx),
+                )
+            })
             .on_click(cx.listener(move |this, _, _, cx| {
                 if is_dir {
                     this.go(Page::Folder(target.clone()), cx);

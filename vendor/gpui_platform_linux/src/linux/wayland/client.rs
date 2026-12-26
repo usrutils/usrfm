@@ -427,6 +427,28 @@ struct DragState<DataOffer = wl_data_offer::WlDataOffer, Window = WaylandWindowS
     window: Option<Window>,
     position: Point<Pixels>,
     uri_read_generation: u64,
+    /// The program that the files come from allows to move them.
+    can_move: bool,
+    /// What the compositor chose from the keys that are held.
+    action: Option<DndAction>,
+}
+
+/// The compositor keeps the keyboard during a drag from another program, but it chooses the
+/// action: the preferred one is moving, and only Ctrl makes it a copy. So this tells whether Ctrl
+/// is held. None: this drag cannot tell.
+fn is_control_held(can_move: bool, action: Option<DndAction>) -> Option<bool> {
+    let action = action.filter(|_| can_move)?;
+    Some(action == DndAction::Copy)
+}
+
+fn control_changed(control: bool) -> PlatformInput {
+    PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+        modifiers: Modifiers {
+            control,
+            ..Default::default()
+        },
+        capslock: Capslock::default(),
+    })
 }
 
 impl<DataOffer, Window> DragState<DataOffer, Window> {
@@ -478,7 +500,11 @@ where
         self.invalidate_uri_read();
         let window = self.window.clone()?;
         let data_offer = self.data_offer.clone()?;
-        data_offer.finish();
+        // After "move", the other program could delete its files. Without `finish` it takes the
+        // drag as cancelled and keeps them. The app moves files itself.
+        if self.action.is_none_or(|action| action == DndAction::Copy) {
+            data_offer.finish();
+        }
         data_offer.destroy();
         self.data_offer = None;
         self.window = None;
@@ -1096,6 +1122,8 @@ impl WaylandConnection {
                 window: None,
                 position: Point::default(),
                 uri_read_generation: 0,
+                can_move: false,
+                action: None,
             },
             external_drag: None,
             click: ClickState {
@@ -2934,8 +2962,12 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                     };
                     let uri_read_generation = state.drag.begin_uri_read();
 
-                    const ACTIONS: DndAction = DndAction::Copy;
-                    data_offer.set_actions(ACTIONS, ACTIONS);
+                    state.drag.action = None;
+                    if state.drag.can_move {
+                        data_offer.set_actions(DndAction::Copy | DndAction::Move, DndAction::Move);
+                    } else {
+                        data_offer.set_actions(DndAction::Copy, DndAction::Copy);
+                    }
 
                     let pipe = Pipe::new().unwrap();
                     data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
@@ -2995,10 +3027,14 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
                                 position,
                                 gpui::ExternalPaths(paths),
                             );
+                            let control = is_control_held(state.drag.can_move, state.drag.action);
 
                             drop(state);
                             if let Some((drag_window, input)) = input {
                                 drag_window.handle_input(input);
+                                if let Some(control) = control {
+                                    drag_window.handle_input(control_changed(control));
+                                }
                             }
                         })
                         .detach();
@@ -3017,16 +3053,24 @@ impl Dispatch<wl_data_device::WlDataDevice, ()> for WaylandClientStatePtr {
             }
             wl_data_device::Event::Leave => {
                 let input = state.drag.handle_leave();
+                let control = is_control_held(state.drag.can_move, state.drag.action);
                 drop(state);
                 if let Some((drag_window, input)) = input {
                     drag_window.handle_input(input);
+                    if control == Some(true) {
+                        drag_window.handle_input(control_changed(false));
+                    }
                 }
             }
             wl_data_device::Event::Drop => {
                 let input = state.drag.handle_drop();
+                let control = is_control_held(state.drag.can_move, state.drag.action);
                 drop(state);
                 if let Some((drag_window, input)) = input {
                     drag_window.handle_input(input);
+                    if control == Some(true) {
+                        drag_window.handle_input(control_changed(false));
+                    }
                 }
             }
             _ => {}
@@ -3049,6 +3093,21 @@ impl Dispatch<wl_data_offer::WlDataOffer, ()> for WaylandClientStatePtr {
     ) {
         let client = this.get_client();
         let mut state = client.borrow_mut();
+
+        // Only offers of a drag have actions.
+        if let wl_data_offer::Event::SourceActions { source_actions } = &event {
+            let actions = source_actions.into_result();
+            state.drag.can_move = actions.is_ok_and(|actions| actions.contains(DndAction::Move));
+        }
+        if let wl_data_offer::Event::Action { dnd_action } = &event {
+            state.drag.action = dnd_action.into_result().ok();
+            let control = is_control_held(state.drag.can_move, state.drag.action);
+            if let (Some(control), Some(window)) = (control, state.drag.window.clone()) {
+                drop(state);
+                window.handle_input(control_changed(control));
+            }
+            return;
+        }
 
         if let wl_data_offer::Event::Offer { mime_type } = event {
             // Drag and drop
@@ -3332,6 +3391,8 @@ mod tests {
             window: None,
             position: Point::default(),
             uri_read_generation: 0,
+            can_move: false,
+            action: None,
         }
     }
 

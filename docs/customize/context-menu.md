@@ -101,6 +101,7 @@ wc -l "$@" > line-counts.txt
 | `action` | What it does |
 |---|---|
 | `open` | Opens the selection |
+| `open-in-new-tab` | Opens the folder in a new tab |
 | `open-in-new-window` | Opens the folder in a second window |
 | `open-in-terminal` | Opens your terminal in the folder |
 | `open-as-root` | Opens the folder in a window with all rights. Linux only. The system asks for your password |

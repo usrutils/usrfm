@@ -661,6 +661,37 @@ fn files_from_other_programs_are_copied(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn control_moves_what_comes_from_other_programs(cx: &mut TestAppContext) {
+    let files = Files::new();
+    fs::write(files.0.join("other.txt"), "other").unwrap();
+    let (view, cx) = open(&files, cx);
+    let at = center(cx, "row 0");
+    let paths = gpui::ExternalPaths([files.0.join("other.txt")].into_iter().collect());
+    let hold = |cx: &mut VisualTestContext, modifiers| {
+        cx.simulate_event(ModifiersChangedEvent {
+            modifiers,
+            capslock: Default::default(),
+        });
+    };
+    cx.simulate_event(FileDropEvent::Entered {
+        position: at,
+        paths,
+    });
+    hold(cx, Modifiers::control());
+    assert_eq!(label(&view, cx), (Some("sub".into()), false));
+    hold(cx, Modifiers::default());
+    assert_eq!(label(&view, cx), (Some("sub".into()), true));
+    // The key still counts after the mouse has moved.
+    hold(cx, Modifiers::control());
+    cx.simulate_event(FileDropEvent::Pending { position: at });
+    assert_eq!(label(&view, cx), (Some("sub".into()), false));
+    cx.simulate_event(FileDropEvent::Submit { position: at });
+    wait(&view, cx);
+    assert_eq!(files.read("sub/other.txt"), "other");
+    assert!(!files.0.join("other.txt").exists());
+}
+
+#[gpui::test]
 fn the_last_window_asks_before_it_stops_the_work(cx: &mut TestAppContext) {
     let files = Files::new();
     files.write("sub/a.txt", "old");

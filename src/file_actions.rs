@@ -29,6 +29,8 @@ pub(super) struct Work {
     /// is the click that did not happen yet.
     grab: Option<(usize, MouseDownEvent)>,
     pub(super) drag: Option<Drag>,
+    /// Whether the key that switches between copying and moving is held. None: not known.
+    drag_key: Option<bool>,
     /// The folder below the mouse, while files are dragged.
     over: Option<Spot>,
     /// Answer all conflicts at once.
@@ -54,7 +56,7 @@ pub(super) struct Rename {
 pub(super) struct Drag {
     pub(super) paths: Rc<[PathBuf]>,
     pub(super) at: Point<Pixels>,
-    /// From another program. Those can only be copied.
+    /// From another program. Those are copied, unless the key for the other way is held.
     pub(super) is_external: bool,
     pub(super) copy: bool,
     pub(super) target: Option<PathBuf>,
@@ -143,6 +145,7 @@ impl Work {
             rename: None,
             grab: None,
             drag: None,
+            drag_key: None,
             over: None,
             for_all: false,
             problems_of: None,
@@ -197,20 +200,23 @@ impl Explorer {
             .on_drag_move(
                 cx.listener(|this, event: &gpui::DragMoveEvent<DraggedFiles>, _, cx| {
                     let paths = event.drag(cx).paths.get().cloned().unwrap_or_default();
-                    let copy = copies(&event.event.modifiers);
+                    // The system does not report keys with the mouse once it has taken over.
+                    let copy = copies(&event.event.modifiers) || this.work.drag_key == Some(true);
                     this.dragged(paths, event.event.position, false, copy);
                 }),
             )
             .on_drag_move(
                 cx.listener(|this, event: &gpui::DragMoveEvent<ExternalPaths>, _, cx| {
                     let paths = event.drag(cx).paths().into();
-                    this.dragged(paths, event.event.position, true, true);
+                    let copy = this.work.drag_key != Some(true);
+                    this.dragged(paths, event.event.position, true, copy);
                 }),
             )
             // Runs after those of the folders inside.
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
                 if !event.dragging() {
                     this.work.grab = None;
+                    this.work.drag_key = None;
                 }
                 if cx.has_active_drag() && this.work.drag.is_some() {
                     this.aim_drag(cx);
@@ -220,9 +226,11 @@ impl Explorer {
                 |this, event: &gpui::ModifiersChangedEvent, _, cx| {
                     if cx.has_active_drag()
                         && let Some(drag) = &mut this.work.drag
-                        && !drag.is_external
                     {
-                        drag.copy = copies(&event.modifiers);
+                        let is_held = copies(&event.modifiers);
+                        this.work.drag_key = Some(is_held);
+                        // What comes from another program is copied, so the key is for moving.
+                        drag.copy = is_held != drag.is_external;
                         this.aim_drag(cx);
                     }
                 },
@@ -624,6 +632,7 @@ impl Explorer {
                     let paths = this.update(cx, |this, _| {
                         this.work.grab = None;
                         this.work.drag = None;
+                        this.work.drag_key = None;
                         this.selected_paths()
                     });
                     dragged.paths.set(paths.into()).ok();
@@ -760,6 +769,7 @@ impl Explorer {
     }
 
     fn drop_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.work.drag_key = None;
         let Some(drag) = self.work.drag.take() else {
             return;
         };
@@ -795,11 +805,17 @@ impl Explorer {
         };
         let hint = match (drag.problem, &drag.target) {
             (Some(problem), _) => Some(problem),
-            (None, Some(_)) if !drag.copy => Some(if cfg!(target_os = "macos") {
-                "Hold Option to copy"
-            } else {
-                "Hold Ctrl to copy"
-            }),
+            (None, Some(_)) if !drag.copy && !drag.is_external => {
+                Some(if cfg!(target_os = "macos") {
+                    "Hold Option to copy"
+                } else {
+                    "Hold Ctrl to copy"
+                })
+            }
+            // Not every system says which keys are held.
+            (None, Some(_)) if drag.is_external && self.work.drag_key == Some(false) => {
+                Some("Hold Ctrl to move")
+            }
             _ => None,
         };
         let border = match (&drag.target, drag.problem) {

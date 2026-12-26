@@ -115,6 +115,15 @@ show_for = "selection"
 "#,
     ),
     (
+        "13-open-in-new-tab.toml",
+        r#"# Opens the folder in a new tab.
+name = "Open in new tab"
+action = "open-in-new-tab"
+icon = "add"
+show_for = "folders"
+"#,
+    ),
+    (
         "15-open-in-new-window.toml",
         r#"# Opens the folder in a second window.
 name = "Open in new window"
@@ -339,7 +348,7 @@ icon = "info"
 
 /// Changes when there are new standard entries. The number is kept in the menu folder, so
 /// everyone gets them once and can delete them for good.
-const VERSION: u32 = 4;
+const VERSION: u32 = 5;
 const VERSION_FILE: &str = ".version";
 /// The version that brought an entry, by the number of its file.
 const NEW_ENTRIES: &[(u32, &[&str])] = &[
@@ -351,6 +360,7 @@ const NEW_ENTRIES: &[(u32, &[&str])] = &[
     ),
     (3, &["27"]),
     (4, &["52", "54"]),
+    (5, &["13"]),
 ];
 
 macro_rules! built_ins {
@@ -376,6 +386,7 @@ macro_rules! built_ins {
 
 built_ins! {
     Open => "open",
+    OpenInNewTab => "open-in-new-tab",
     OpenInNewWindow => "open-in-new-window",
     OpenInTerminal => "open-in-terminal",
     OpenAsRoot => "open-as-root",

@@ -3,6 +3,10 @@
 
 # Changed crates
 
-`gpui_platform_linux` is version 0.3.0 from crates.io with one small change, [gpui_platform_linux.patch](gpui_platform_linux.patch). A window that is made with `show: false` waits on Wayland until `activate_window` is called. usrfm uses this to keep one complete window ready, so the next one opens at once.
+`gpui_platform_linux` is version 0.3.0 from crates.io with two small changes, [gpui_platform_linux.patch](gpui_platform_linux.patch).
+
+A window that is made with `show: false` waits on Wayland until `activate_window` is called. usrfm uses this to keep one complete window ready, so the next one opens at once.
+
+Files from another program can be moved and not only copied. The compositor does not report the keys during such a drag, but it chooses an action from them. The patch turns that into an event about the Ctrl key. It never reports "move" to the other program as the result, because that program could then delete its files.
 
 To update it, copy the new version here without its `Cargo.lock`, `Cargo.toml.orig` and hidden files, apply the patch, and change the version in `Cargo.toml` if needed. When GPUI can do this itself, this folder and `[patch.crates-io]` in `Cargo.toml` can go.

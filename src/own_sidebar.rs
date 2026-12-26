@@ -793,6 +793,8 @@ impl Explorer {
                     Target::Server(server) => Page::Remote(server.start()),
                 };
                 let other = page.clone();
+                let tab = page.clone();
+                let open_tab = with(&this, move |this, _, cx| this.open_tab(tab.clone(), cx));
                 let open = with(&this, move |this, _, cx| this.go(page.clone(), cx));
                 let open_new = with(&this, move |_, _, cx| open_window(Some(other.clone()), cx));
                 let own = item.file.clone();
@@ -805,6 +807,7 @@ impl Explorer {
                 };
                 items.extend([
                     MenuItem::action("Open", open),
+                    MenuItem::action("Open in new tab", open_tab),
                     MenuItem::action("Open in new window", open_new),
                 ]);
                 if item.server().is_some() {
@@ -1070,6 +1073,7 @@ impl Explorer {
                     })
                     .when_some(page, |row, page| {
                         row.cursor_pointer()
+                            .on_mouse_down(MouseButton::Middle, self.tab_click(page.clone(), cx))
                             .on_click(cx.listener(move |this, _, _, cx| this.go(page.clone(), cx)))
                     })
             })

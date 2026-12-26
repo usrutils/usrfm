@@ -215,10 +215,25 @@ impl Explorer {
             theme,
             cx,
         );
+        let tabs = self.choice(
+            &[("In the background", false), ("In front", true)],
+            self.settings.open.tabs_in_front,
+            |settings, front| settings.open.tabs_in_front = front,
+            theme,
+            cx,
+        );
         let terminal = self.field(Field::Terminal, theme, cx).w(px(260.));
         let general = vec![
             wide_setting("Click to open", "Files and folders", clicks, narrow, theme)
                 .into_any_element(),
+            wide_setting(
+                "New tabs",
+                "A middle click on a folder opens it in a new tab.",
+                tabs,
+                narrow,
+                theme,
+            )
+            .into_any_element(),
             wide_setting(
                 "Terminal",
                 "For “Open in terminal”. Leave it empty and usrfm finds one itself.",

@@ -124,6 +124,7 @@ pub struct Explorer {
     /// Open while the path is edited.
     address: Option<(Entity<Input>, Subscription)>,
     search: Option<Search>,
+    tabs: tabs::Tabs,
     typing: Typing,
     typed_misses: bool,
     typing_ends: Option<Task<()>>,
@@ -234,6 +235,7 @@ impl Explorer {
             resizing: None,
             address: None,
             search: None,
+            tabs: tabs::Tabs::new(),
             typing: Typing::default(),
             typed_misses: false,
             typing_ends: None,
@@ -327,6 +329,12 @@ impl Explorer {
     }
 
     fn show(&mut self, page: Page, cx: &mut Context<Self>) {
+        self.turn_to(page, cx);
+        self.read_folder(cx);
+    }
+
+    /// Clears what belongs to the old page. The folder still has to be read.
+    fn turn_to(&mut self, page: Page, cx: &mut Context<Self>) {
         self.page = page;
         self.entries.clear();
         self.shown.clear();
@@ -351,7 +359,7 @@ impl Explorer {
         self.choose_order(cx);
         self.follow_system(cx);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
-        self.read_folder(cx);
+        self.tabs.stay = false;
         cx.notify();
     }
 
@@ -388,6 +396,7 @@ impl Explorer {
                     return;
                 }
                 this.loading = false;
+                let offset = this.held_scroll();
                 // The indexes belong to the old entries, so look the paths up again.
                 let selected = this.selected_paths();
                 let selected: std::collections::HashSet<_> = selected
@@ -432,6 +441,9 @@ impl Explorer {
                     this.select_only(ix, cx);
                 }
                 this.scroll_to_cursor();
+                if let Some(offset) = offset {
+                    this.hold_scroll(offset);
+                }
                 this.watch_folders(cx);
                 this.add_up_folders(false, cx);
                 this.read_facts(cx);
@@ -1045,6 +1057,8 @@ mod search;
 mod server_actions;
 #[path = "server_page.rs"]
 mod server_page;
+#[path = "tabs.rs"]
+mod tabs;
 #[path = "tree.rs"]
 mod tree;
 #[path = "view.rs"]
@@ -1126,6 +1140,11 @@ impl Render for Explorer {
                 .on_action(cx.listener(|this, _: &NewWindow, _, cx| {
                     crate::window::open_window(this.open_folder().map(Page::of), cx);
                 }))
+                .on_action(cx.listener(Self::new_tab))
+                .on_action(cx.listener(Self::close_tab))
+                .on_action(cx.listener(Self::reopen_tab))
+                .on_action(cx.listener(Self::next_tab))
+                .on_action(cx.listener(Self::previous_tab))
                 .on_action(cx.listener(Self::edit_address))
                 .on_action(cx.listener(Self::open_search))
                 .on_key_down(cx.listener(Self::type_to_select))
@@ -1267,40 +1286,48 @@ impl Render for Explorer {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .mr(px(8.))
-                                .mb(px(8.))
                                 .flex()
                                 .flex_col()
-                                .overflow_hidden()
-                                .rounded(px(10.))
-                                .bg(theme.panel)
-                                .border_1()
-                                .border_color(theme.border)
-                                .when(self.is_page_target(cx), |panel| {
-                                    panel.border_color(theme.accent)
-                                })
-                                .child(fade_in(
-                                    self.takes_files(div(), Spot::Page, cx)
+                                .child(self.tab_strip(theme, cx))
+                                .child(
+                                    div()
                                         .flex_1()
                                         .min_h_0()
+                                        .mr(px(8.))
+                                        .mb(px(8.))
                                         .flex()
                                         .flex_col()
-                                        .child(page),
-                                    SharedString::from(format!("page {:?}", self.page)),
-                                ))
-                                .children(self.problem.clone().map(|text| {
-                                    div()
-                                        .flex_none()
-                                        .px(px(20.))
-                                        .py(px(12.))
-                                        .border_t_1()
+                                        .overflow_hidden()
+                                        .rounded(px(10.))
+                                        .bg(theme.panel)
+                                        .border_1()
                                         .border_color(theme.border)
-                                        .child(crate::widgets::problem(text, theme))
-                                }))
-                                .children(self.plugin_strip(theme, cx))
-                                .children(self.changed_files(theme, window, cx))
-                                .children(self.operations_strip(theme, window, cx))
-                                .children(self.status_bar(theme, cx)),
+                                        .when(self.is_page_target(cx), |panel| {
+                                            panel.border_color(theme.accent)
+                                        })
+                                        .child(fade_in(
+                                            self.takes_files(div(), Spot::Page, cx)
+                                                .flex_1()
+                                                .min_h_0()
+                                                .flex()
+                                                .flex_col()
+                                                .child(page),
+                                            SharedString::from(format!("page {:?}", self.page)),
+                                        ))
+                                        .children(self.problem.clone().map(|text| {
+                                            div()
+                                                .flex_none()
+                                                .px(px(20.))
+                                                .py(px(12.))
+                                                .border_t_1()
+                                                .border_color(theme.border)
+                                                .child(crate::widgets::problem(text, theme))
+                                        }))
+                                        .children(self.plugin_strip(theme, cx))
+                                        .children(self.changed_files(theme, window, cx))
+                                        .children(self.operations_strip(theme, window, cx))
+                                        .children(self.status_bar(theme, cx)),
+                                ),
                         ),
                 )
                 .children(self.menu.as_ref().map(|(menu, _)| menu.clone()));

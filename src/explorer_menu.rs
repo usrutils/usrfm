@@ -191,7 +191,7 @@ impl Explorer {
                     self.open_file(path, cx);
                 }
             }
-            BuiltIn::OpenInNewWindow => {
+            BuiltIn::OpenInNewTab | BuiltIn::OpenInNewWindow => {
                 let folders: Vec<&Path> = match paths {
                     [] => vec![dir],
                     _ => paths
@@ -201,7 +201,12 @@ impl Explorer {
                         .collect(),
                 };
                 for folder in folders {
-                    open_window(Some(Page::of(folder.to_path_buf())), cx);
+                    let page = Page::of(folder.to_path_buf());
+                    if action == BuiltIn::OpenInNewTab {
+                        self.open_tab(page, cx);
+                    } else {
+                        open_window(Some(page), cx);
+                    }
                 }
             }
             BuiltIn::OpenInTerminal => {

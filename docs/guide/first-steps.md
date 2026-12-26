@@ -19,6 +19,21 @@ usrfm opens on [My PC](my-pc.md). Your own folders and disks are in the sidebar 
 - Type the first letters of a name to jump to it.
 - Click the path at the top, or press <kbd>Ctrl</kbd>+<kbd>L</kbd>, to type another one.
 
+## Tabs
+
+A middle click on a folder opens it in a new tab. This works in the list, in the sidebar, on My PC, in the path at the top, and on the buttons for back, forward and up. In the right-click menu it is **Open in new tab**.
+
+| Key | What it does |
+|---|---|
+| <kbd>Ctrl</kbd>+<kbd>T</kbd> | Opens a new tab with the same folder |
+| <kbd>Ctrl</kbd>+<kbd>W</kbd> | Closes the tab, or the window when it was the last one |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | Brings a closed tab back |
+| <kbd>Ctrl</kbd>+<kbd>Tab</kbd> | Goes to the next tab, with <kbd>Shift</kbd> to the one before |
+
+A middle click on a tab closes it, and you can drag tabs into another order. Drop files on a tab to move them into its folder. Every tab has its own history and selection.
+
+New tabs open in the background. **Settings > Opening files** can show them at once instead.
+
 ## Select files
 
 Click a file to select it. Hold <kbd>Ctrl</kbd> to add single files and <kbd>Shift</kbd> to select everything up to the file you click. You can also drag a box around files, starting in empty space. With the keyboard, hold <kbd>Shift</kbd> and use the arrow keys.

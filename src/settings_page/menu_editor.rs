@@ -147,6 +147,11 @@ fn about(action: BuiltIn) -> (&'static str, Option<Icon>, &'static str) {
             Some(Icon::Folder),
             "Opens the selected files and folders.",
         ),
+        BuiltIn::OpenInNewTab => (
+            "Open in new tab",
+            Some(Icon::Add),
+            "Opens the folder in a new tab.",
+        ),
         BuiltIn::OpenInNewWindow => (
             "Open in new window",
             Some(Icon::Window),
