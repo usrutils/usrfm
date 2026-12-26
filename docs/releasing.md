@@ -24,6 +24,8 @@ The examples use 13.1-rwx.
    git push origin 13.1-rwx
    ```
 
+   The message of that commit must not contain `[skip ci]`, because GitHub then skips the tag too. If it does, start it by hand: `gh workflow run release.yml --ref 13.1-rwx`.
+
 4. **Wait for the Release workflow.** It stops when the tag does not fit `Cargo.toml`. It runs the checks again, builds for all systems and makes a draft. `r` and `rw` become pre-releases, `rwx` a normal release. macOS and Windows may fail, then the draft has no files for them.
 5. **Try a file from the draft**, look at the pictures in the artifacts of the workflow, write the release notes, and publish it. Now it is public.
 6. **Fill in the packages:**
