@@ -23,14 +23,16 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 
 ## What works
 
-- **My PC:** a card for each disk with its percentage, your own folders and recently opened ones
-- **Views:** details, list, grid and gallery, with thumbnails for images and SVG files. Columns can be resized, sorted and hidden, and usrfm can add up folder sizes
+- **My PC:** a card for each disk with its percentage, your own folders and recently opened ones. Each part can be hidden
+- **Views:** details, list, grid and gallery, with thumbnails for images and SVG files. Folders open in place with the arrow in front of them. There are 12 columns to show, move and resize, and usrfm can add up folder sizes. Every folder remembers its view
+- **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder while you type, or finds names in everything below it. Typing without <kbd>Ctrl</kbd>+<kbd>F</kbd> jumps to a name
 - **Selecting:** drag a box, or use <kbd>Ctrl</kbd> and <kbd>Shift</kbd> with the mouse or the arrow keys
 - **Address bar:** click it to type or paste a path, or copy the path with its button
 - **Sidebar:** sections collapse, and sections and entries can be dragged into another order or hidden
-- **Right-click menu:** open in a terminal, copy absolute or relative paths, and your own entries
+- **Right-click menu:** open in a terminal or as root (Linux), copy absolute or relative paths, and your own entries
 - **Magic Wormhole:** send files to another device with a code or QR code, and receive them
 - **Icons:** 16 icon packs, or your own as SVG files, `pack.toml`, Iconify JSON or a Linux icon theme. [docs/icon-packs.md](docs/icon-packs.md) describes the formats
+- **File types:** "Image", "PNG image" or "PNG file", and your own names for other extensions
 - **Settings:** on a page that shows every change at once, or in a TOML file
 
 ## Keys
@@ -43,6 +45,7 @@ These are the most important ones. The keymap page lists all of them, records ne
 | <kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>Backspace</kbd> | Parent folder |
 | <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Back, forward |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | Edit the address |
+| <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>4</kbd> | Details, list, grid, gallery |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Show or hide hidden files |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
@@ -69,7 +72,7 @@ extensions = ["png", "jpg"]
 | `state.db` (recent folders) | `~/.local/state/usrutils/usrfm` | `~/Library/Application Support/usrutils/usrfm` | `%LOCALAPPDATA%\usrutils\usrfm` |
 | Cache | `~/.cache/usrutils/usrfm` | `~/Library/Caches/usrutils/usrfm` | `%LOCALAPPDATA%\usrutils\usrfm\cache` |
 
-usrfm reads the settings again when you switch back to its window. The cache holds thumbnails as files named by UUIDv7, with `cache.db` as the index.
+usrfm reads the settings again when you switch back to its window. The views of single folders are in `overrides.db` next to them. The cache holds thumbnails as files named by UUIDv7, with `cache.db` as the index.
 
 ## Planned
 
@@ -77,12 +80,11 @@ The first usable version should have:
 
 - **Window:** tabs and a split view
 - **Sidebar:** folders you pin and sort into your own categories
-- **Folder overrides:** a view or icon for one folder, stored in `overrides.db` next to the settings
+- **Folder icons:** an own icon for one folder
 - **File operations:** copy, move, rename and trash, with undo for move, rename and trash
 - **Transfers:** a queue you can pause, which asks before it overwrites anything
 - **Previews:** text and code with colors
 - **Archives:** open zip and tar files like folders, pack and unpack them
-- **Search:** through the system's own index where there is one, otherwise by walking the folders
 - **Mouse and keyboard:** every action works with either, and a command palette lists them all
 
 ## Build
