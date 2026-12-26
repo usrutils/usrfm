@@ -97,6 +97,17 @@
   "house",
   "home"
  ],
+ "lock": [
+  "lock",
+  "lock-simple",
+  "lock-closed",
+  "lock-01",
+  "lock-on",
+  "locked",
+  "padlock",
+  "lock-alt",
+  "square-lock-01"
+ ],
  "menu": [
   "list",
   "menu",

@@ -20,9 +20,10 @@ use crate::format;
 use crate::frame::rounding;
 use crate::icon::{Icon, IconSet};
 use crate::input::{Input, InputEvent};
+use crate::motion::drop_in;
 use crate::settings;
 use crate::theme::{MONO, SANS, Theme};
-use crate::widgets::{blocks_meter, button, heading, mono, problem, window_glyph};
+use crate::widgets::{bar, button, heading, mono, problem, window_glyph};
 use crate::wormhole::{self, Event, Offer, Transfer};
 
 const WIDTH: f32 = 420.;
@@ -751,8 +752,7 @@ impl WormholePanel {
                             .child(number(left, 72.)),
                     ),
             )
-            // Blocks of 9 px with gaps of 2 px fill the width exactly.
-            .child(blocks_meter(part, 34, 9., theme.accent, theme))
+            .child(bar("progress", part, theme.accent, theme))
             .child(
                 div()
                     .pt(px(4.))
@@ -889,7 +889,7 @@ impl Render for WormholePanel {
             .text_color(theme.text)
             .font_family(SANS)
             .text_size(px(13.))
-            .child(
+            .child(drop_in(
                 div()
                     .id("wormhole panel")
                     .debug_selector(|| "wormhole panel".into())
@@ -907,7 +907,9 @@ impl Render for WormholePanel {
                             .children(offer)
                             .child(body),
                     ),
-            )
+                10.,
+                "wormhole in",
+            ))
     }
 }
 

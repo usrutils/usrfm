@@ -6,7 +6,7 @@
 use gpui::{App, DismissEvent, MouseDownEvent, Point};
 
 use super::files::{column_name, view_name};
-use super::view::section_name;
+use super::view::{DISKS, PERSONAL, RECENT, section_name};
 use super::*;
 use crate::custom_menu::{self, BuiltIn, Node};
 use crate::icon::Icon;
@@ -45,7 +45,7 @@ impl Explorer {
         .detach();
     }
 
-    fn show_menu(
+    pub(crate) fn show_menu(
         &mut self,
         items: Vec<Item>,
         at: Point<Pixels>,
@@ -287,7 +287,7 @@ impl Explorer {
                     view_name(view),
                     with(&this, move |this, _, cx| this.set_view(view, cx)),
                 )
-                .checked(self.settings.view == view)
+                .checked(self.view == view)
             });
             let mut top = vec![
                 Item::submenu("View", views.into()),
@@ -314,15 +314,8 @@ impl Explorer {
     fn sort_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let this = cx.entity();
         let sorted = &self.settings.columns;
-        let columns = [
-            Column::Name,
-            Column::Size,
-            Column::Kind,
-            Column::Modified,
-            Column::Created,
-        ];
+        let columns = Column::available();
         let mut items: Vec<Item> = columns
-            .into_iter()
             .map(|column| {
                 let sort = with(&this, move |this, _, cx| {
                     this.change_now(|settings| settings.columns.sort = column, cx);
@@ -340,20 +333,34 @@ impl Explorer {
         items
     }
 
+    /// `column` is the one that was clicked.
     pub(super) fn show_column_menu(
         &mut self,
+        column: Option<Column>,
         at: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let this = cx.entity();
-        let mut items = vec![Item::label("Columns")];
-        for column in [
-            Column::Size,
-            Column::Kind,
-            Column::Modified,
-            Column::Created,
-        ] {
+        let mut items = Vec::new();
+        if let Some(column) = column {
+            let shown = &self.settings.columns.shown;
+            let ix = shown.iter().position(|known| *known == column);
+            let step = |name: &'static str, target: Option<Column>| {
+                let run = with(&this, move |this, _, cx| {
+                    this.move_column(column, target.unwrap_or(column), cx);
+                });
+                Item::action(name, run).enabled(target.is_some())
+            };
+            let at = |ix: Option<usize>| shown.get(ix?).copied();
+            items.extend([
+                step("Move left", at(ix.and_then(|ix| ix.checked_sub(1)))),
+                step("Move right", at(ix.map(|ix| ix + 1))),
+                Item::Separator,
+            ]);
+        }
+        items.push(Item::label("Columns"));
+        for column in Column::available().filter(|column| *column != Column::Name) {
             let shown = self.settings.columns.shown.contains(&column);
             let toggle = with(&this, move |this, _, cx| {
                 this.change_now(
@@ -363,7 +370,6 @@ impl Explorer {
                             columns.retain(|known| *known != column);
                         } else {
                             columns.push(column);
-                            columns.sort();
                         }
                     },
                     cx,
@@ -390,6 +396,36 @@ impl Explorer {
                 }),
             ),
         ]);
+        self.show_menu(items, at, window, cx);
+    }
+
+    /// Shows or hides a section of the My PC page.
+    pub(super) fn show_part(&mut self, id: &'static str, show: bool, cx: &mut Context<Self>) {
+        self.change_now(
+            |settings| {
+                let hidden = &mut settings.computer.hidden;
+                hidden.retain(|known| known != id);
+                if !show {
+                    hidden.push(id.into());
+                }
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn show_computer_menu(
+        &mut self,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.entity();
+        let mut items = vec![Item::label("Show on this page")];
+        for id in [DISKS, PERSONAL, RECENT] {
+            let shown = !self.is_hidden_here(id);
+            let toggle = with(&this, move |this, _, cx| this.show_part(id, !shown, cx));
+            items.push(Item::action(section_name(id), toggle).checked(shown));
+        }
         self.show_menu(items, at, window, cx);
     }
 

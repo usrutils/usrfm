@@ -30,9 +30,9 @@ impl Field {
     fn placeholder(self) -> &'static str {
         match self {
             Self::Accent => "#rrggbb",
-            Self::Terminal => "Found automatically",
-            Self::Extensions => "Like png",
-            Self::Program => "Command, like gimp",
+            Self::Terminal => "Automatic",
+            Self::Extensions => "png, jpg",
+            Self::Program => "gimp --new-instance",
         }
     }
 
@@ -71,7 +71,10 @@ pub struct TextField {
 
 impl TextField {
     pub fn new(field: Field, settings: &Settings, cx: &mut Context<Explorer>) -> Self {
-        let seen = field.text(settings);
+        Self::with_text(field, field.text(settings), cx)
+    }
+
+    fn with_text(field: Field, seen: String, cx: &mut Context<Explorer>) -> Self {
         let input = cx.new(|cx| Input::new(seen.clone(), field.placeholder(), cx));
         cx.observe(&input, move |this, _, cx| this.typed(field, cx))
             .detach();
@@ -94,6 +97,11 @@ impl Explorer {
 
     pub(super) fn clear_field(&mut self, field: Field, cx: &mut Context<Self>) {
         self.settings_view.fields[field as usize] = TextField::new(field, &self.settings, cx);
+        cx.notify();
+    }
+
+    pub(super) fn set_field(&mut self, field: Field, text: String, cx: &mut Context<Self>) {
+        self.settings_view.fields[field as usize] = TextField::with_text(field, text, cx);
         cx.notify();
     }
 

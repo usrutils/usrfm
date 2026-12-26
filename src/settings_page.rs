@@ -22,16 +22,20 @@ use gpui::{
     PathPromptOptions, Pixels, Stateful, Subscription, Window, canvas, div, prelude::*, px,
 };
 
+use crate::apps::{self, App as Program};
 use crate::explorer::{Explorer, Page};
+use crate::format;
 use crate::icon::{Icon, IconSet, installed_themes};
 use crate::keymap_page::{Changed, KeymapPage};
-use crate::settings::{Settings, View as FolderView};
+use crate::motion::fade_in;
+use crate::settings::{Settings, Unit, Units, View as FolderView};
 use crate::theme::Theme;
 use crate::widgets::{
     action_button, button, code_block, keyboard, mono, segment, segments, setting, setting_label,
     setting_row, settings_panel, switch, wide_setting,
 };
 use fields::{Field, TextField};
+use opening::NewProgram;
 pub use slider::Slider;
 
 /// Below this width of the page the categories are a row on top.
@@ -87,6 +91,10 @@ pub struct View {
     fields: [TextField; Field::ALL.len()],
     /// Icon themes of the desktop, by name.
     icon_themes: Vec<(String, PathBuf)>,
+    /// Installed programs, by name.
+    apps: Vec<Program>,
+    /// The program for the file types that are being added.
+    new_program: NewProgram,
     keymap: Entity<KeymapPage>,
     _keymap_changes: Subscription,
 }
@@ -99,11 +107,12 @@ impl View {
         cx: &mut Context<Explorer>,
     ) -> Self {
         let keymap = cx.new(|cx| KeymapPage::new(settings.keymap.clone(), icons, window, cx));
-        let themes = cx.background_spawn(async { installed_themes() });
+        let themes = cx.background_spawn(async { (installed_themes(), apps::installed()) });
         cx.spawn(async move |this, cx| {
-            let themes = themes.await;
+            let (themes, apps) = themes.await;
             this.update(cx, |this, cx| {
                 this.settings_view.icon_themes = themes;
+                this.settings_view.apps = apps;
                 cx.notify();
             })
             .ok();
@@ -120,6 +129,8 @@ impl View {
             pack_button: Rc::default(),
             fields: Field::ALL.map(|field| TextField::new(field, settings, cx)),
             icon_themes: Vec::new(),
+            apps: Vec::new(),
+            new_program: NewProgram::default(),
             keymap,
             _keymap_changes: changes,
         }
@@ -165,7 +176,7 @@ impl Explorer {
         &mut self,
         folder: bool,
         prompt: &'static str,
-        set: fn(&mut Self, PathBuf, &mut Context<Self>),
+        set: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
         self.settings_view.problem = None;
@@ -282,7 +293,7 @@ impl Explorer {
             .p(px(if narrow { 20. } else { 24. }))
             .flex()
             .flex_col()
-            .child(content);
+            .child(fade_in(content, ("category", open as usize)));
         div()
             .relative()
             .flex_1()
@@ -527,8 +538,62 @@ impl Explorer {
                 format!("Transfers use {}", own.join(" and "))
             }
         };
+        let example = |bytes| format::size_with(bytes, self.settings.sizes);
+        let units = self.choice(
+            &[
+                ("kB, MB", Units::Decimal),
+                ("KiB, MiB", Units::Binary),
+                ("KB, MB as in Windows", Units::Windows),
+            ],
+            self.settings.sizes.units,
+            |settings, units| settings.sizes.units = units,
+            theme,
+            cx,
+        );
+        let kilo = match self.settings.sizes.units {
+            Units::Decimal => "1 kB is 1000 bytes",
+            Units::Binary => "1 KiB is 1024 bytes",
+            Units::Windows => "1 KB is 1024 bytes",
+        };
+        let unit = self.choice(
+            &[
+                ("Best fit", Unit::Auto),
+                ("Bytes", Unit::Bytes),
+                ("Kilo", Unit::Kilo),
+                ("Mega", Unit::Mega),
+                ("Giga", Unit::Giga),
+            ],
+            self.settings.sizes.unit,
+            |settings, unit| settings.sizes.unit = unit,
+            theme,
+            cx,
+        );
+        let sizes = vec![
+            wide_setting("Size units", kilo, units, narrow, theme).into_any_element(),
+            wide_setting(
+                "Show file sizes in",
+                format!("Like {} and {}", example(48_300), example(2_750_000_000)),
+                unit,
+                narrow,
+                theme,
+            )
+            .into_any_element(),
+        ];
         let rows = vec![
             wide_setting("View", "How folders are shown", views, narrow, theme).into_any_element(),
+            setting(
+                "Remember the view of each folder",
+                "A view you choose in a folder stays with that folder. The others use the one above.",
+                theme,
+            )
+            .child(self.toggle("folder views", |s| &mut s.view_per_folder, theme, cx))
+            .into_any_element(),
+            setting("Chosen views", "Lets every folder use the view above again", theme)
+                .child(
+                    action_button("Forget them", false, true, theme)
+                        .on_click(cx.listener(|this, _, _, cx| this.forget_views(cx))),
+                )
+                .into_any_element(),
             setting("Show hidden files", hidden_keys, theme)
                 .child(self.toggle("show hidden", |s| &mut s.show_hidden, theme, cx))
                 .into_any_element(),
@@ -565,7 +630,10 @@ impl Explorer {
                 )
                 .into_any_element(),
         ];
-        vec![settings_panel(rows, theme).into_any_element()]
+        vec![
+            settings_panel(rows, theme).into_any_element(),
+            settings_panel(sizes, theme).into_any_element(),
+        ]
     }
 
     fn menu_settings(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {

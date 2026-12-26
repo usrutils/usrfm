@@ -6,20 +6,24 @@
 use std::ops::Range;
 
 use gpui::{
-    AnyElement, Div, FontWeight, MouseDownEvent, ObjectFit, Point, ScrollEvent, Stateful,
-    StyledImage, img, point, retain_all, uniform_list,
+    AnyElement, Div, FontWeight, MouseDownEvent, ObjectFit, Point, ScrollEvent, SharedString,
+    Stateful, StyledImage, img, point, retain_all, uniform_list,
 };
 
+use super::view::{Dragged, moved};
 use super::*;
 use crate::format;
 use crate::icon::Icon;
 use crate::settings::{COLUMN_WIDTH, Column, View};
 use crate::theme::MONO;
 use crate::thumbs::{Side, can_preview};
-use crate::widgets::{meter, mono, window_glyph};
+use crate::widgets::{chevron, mono, ring, window_glyph};
 
 /// Room beside the rounded highlight of a row.
 const MARGIN: f32 = 8.;
+/// The arrow of a folder, and how far each level inside is moved.
+const ARROW: f32 = 20.;
+const INDENT: f32 = 20.;
 const GRID_CELL: f32 = 148.;
 const LIST_CELL: f32 = 250.;
 const STRIP_CELL: f32 = 104.;
@@ -100,7 +104,7 @@ impl Explorer {
                 height,
             }
         };
-        match self.settings.view {
+        match self.view {
             View::Details => grid(width.max(1.), row),
             View::List => grid(LIST_CELL, row),
             View::Grid | View::Gallery => grid(GRID_CELL, GRID_CELL + 20.),
@@ -114,28 +118,27 @@ impl Explorer {
         let selected: Vec<PathBuf> = self.selected_paths();
         let cursor = self.selected_entry().map(|entry| entry.path.clone());
         let hidden = self.settings.show_hidden;
-        let mut shown: Vec<usize> = (0..self.entries.len())
-            .filter(|&ix| hidden || !self.entries[ix].is_hidden)
-            .collect();
-        let columns = &self.settings.columns;
-        // The entries are already sorted by name, and this sort keeps that order for equals.
-        shown.sort_by(|&ix_a, &ix_b| {
-            let (a, b) = (&self.entries[ix_a], &self.entries[ix_b]);
-            let order = match columns.sort {
-                Column::Name => ix_a.cmp(&ix_b),
-                Column::Size => self.size_of(a).cmp(&self.size_of(b)),
-                Column::Kind => format::kind(Path::new(&a.name), a.is_dir)
-                    .cmp(&format::kind(Path::new(&b.name), b.is_dir)),
-                Column::Modified => a.modified.cmp(&b.modified),
-                Column::Created => a.created.cmp(&b.created),
+        let mut shown = Vec::new();
+        let mut depths = Vec::new();
+        self.hidden = 0;
+        let mut open = vec![(self.sorted_entries(0..self.top, hidden), 0)];
+        // The next rows are at the end of the last list.
+        while let Some((rows, depth)) = open.last_mut() {
+            let depth = *depth;
+            let Some(ix) = rows.pop() else {
+                open.pop();
+                continue;
             };
-            let order = if columns.descending {
-                order.reverse()
-            } else {
-                order
-            };
-            b.is_dir.cmp(&a.is_dir).then(order)
-        });
+            shown.push(ix);
+            depths.push(depth);
+            let inside = self.expanded.get(&self.entries[ix].path);
+            if self.view == View::Details
+                && let Some(inside) = inside.cloned()
+            {
+                open.push((self.sorted_entries(inside, hidden), depth + 1));
+            }
+        }
+        self.depths = depths;
         self.shown = shown;
         let place = |path: &PathBuf| {
             self.shown
@@ -156,6 +159,47 @@ impl Explorer {
         self.press = None;
     }
 
+    /// Entries of one folder in the chosen order, the first one last.
+    fn sorted_entries(&mut self, range: Range<usize>, hidden: bool) -> Vec<usize> {
+        let count = range.len();
+        let mut rows: Vec<usize> = range
+            .filter(|&ix| hidden || !self.entries[ix].is_hidden)
+            .collect();
+        self.hidden += count - rows.len();
+        let columns = &self.settings.columns;
+        let fact = |entry: &Entry| self.facts.get(&entry.path).copied().unwrap_or_default();
+        // The entries are already sorted by name, and this sort keeps that order for equals.
+        rows.sort_by(|&ix_a, &ix_b| {
+            let (a, b) = (&self.entries[ix_a], &self.entries[ix_b]);
+            let text = |entry: &Entry| self.fact(entry, columns.sort);
+            let order = match columns.sort {
+                Column::Name => ix_a.cmp(&ix_b),
+                Column::Size => self.size_of(a).cmp(&self.size_of(b)),
+                Column::Modified => a.modified.cmp(&b.modified),
+                Column::Created => a.created.cmp(&b.created),
+                Column::Opened => a.opened.cmp(&b.opened),
+                Column::Items => fact(a).items.cmp(&fact(b).items),
+                Column::Dimensions => {
+                    let area = |entry| fact(entry).pixels.map(|(w, h)| u64::from(w) * u64::from(h));
+                    area(a).cmp(&area(b))
+                }
+                Column::Kind
+                | Column::Extension
+                | Column::Owner
+                | Column::Permissions
+                | Column::Target => text(a).cmp(&text(b)),
+            };
+            let order = if columns.descending {
+                order.reverse()
+            } else {
+                order
+            };
+            b.is_dir.cmp(&a.is_dir).then(order)
+        });
+        rows.reverse();
+        rows
+    }
+
     pub(super) fn selected_entry(&self) -> Option<&Entry> {
         let cursor = self.cursor.filter(|ix| self.selected.contains(ix));
         let ix = cursor.or_else(|| self.selected.first().copied())?;
@@ -170,7 +214,7 @@ impl Explorer {
 
     fn scroll_to_cursor(&mut self) {
         let Some(ix) = self.cursor else { return };
-        if self.settings.view == View::Gallery {
+        if self.view == View::Gallery {
             let visible = self.strip_length();
             if ix < self.strip {
                 self.strip = ix;
@@ -219,7 +263,7 @@ impl Explorer {
         if self.shown.is_empty() {
             return;
         }
-        let columns = match self.settings.view {
+        let columns = match self.view {
             View::Gallery => 1,
             _ => self.cells().columns,
         };
@@ -254,7 +298,7 @@ impl Explorer {
         let list = self.scroll.0.borrow().base_handle.clone();
         let origin = list.bounds().origin;
         let cells = self.cells();
-        let inside = |ix: &usize| self.settings.view != View::Gallery && self.selected.contains(ix);
+        let inside = |ix: &usize| self.view != View::Gallery && self.selected.contains(ix);
         match self.cursor.filter(inside) {
             Some(ix) => {
                 let x = (ix % cells.columns) as f32 * cells.width + 48.;
@@ -416,10 +460,15 @@ impl Explorer {
 
     pub(super) fn folder_page(&mut self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         if let Some(error) = &self.error {
-            return self.message(Icon::Hidden, error.clone(), theme.danger, theme, cx);
+            let icon = if self.is_locked {
+                Icon::Lock
+            } else {
+                Icon::Folder
+            };
+            return self.message(icon, error.clone(), theme.text, theme, cx);
         }
         if self.shown.is_empty() {
-            let text = match (self.loading, self.entries.len()) {
+            let text = match (self.loading, self.hidden) {
                 (true, _) => return div().flex_1().into_any_element(),
                 (_, 0) => "Nothing in here".into(),
                 (_, n) => format!("Only {}", format::count(n, "hidden item", "hidden items")),
@@ -433,7 +482,7 @@ impl Explorer {
             .flex_col()
             // Decoded pictures are dropped when the folder is closed or read again.
             .image_cache(retain_all(("pictures", self.read)));
-        match self.settings.view {
+        match self.view {
             View::Gallery => page.child(self.gallery(theme, cx)),
             View::Details => page
                 .child(self.header(theme, cx))
@@ -504,15 +553,15 @@ impl Explorer {
 
     fn cell(&mut self, ix: usize, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
         let cells = self.cells();
-        match self.settings.view {
-            View::Details => self.row(ix, cells, theme).into_any_element(),
+        match self.view {
+            View::Details => self.row(ix, cells, theme, cx).into_any_element(),
             View::List => self
                 .highlight(ix, theme)
                 .w(px(cells.width))
                 .h(px(cells.height))
                 .px(px(12.))
                 .items_center()
-                .child(self.name(ix, theme))
+                .child(self.name(ix, theme, None))
                 .into_any_element(),
             View::Grid | View::Gallery => self.grid_cell(ix, cells, theme, cx).into_any_element(),
         }
@@ -522,19 +571,25 @@ impl Explorer {
     fn highlight(&self, ix: usize, theme: Theme) -> Stateful<Div> {
         let selected = self.selected.contains(&ix);
         let dragging = self.press.as_ref().is_some_and(|press| press.is_box);
+        let in_rows = self.view != View::Gallery && self.cells().columns == 1;
+        let joins = |other: Option<usize>| {
+            in_rows && selected && other.is_some_and(|other| self.selected.contains(&other))
+        };
         div()
             .id(("entry", ix))
             .debug_selector(|| format!("row {ix}"))
             .flex()
             .flex_none()
-            .rounded(px(8.))
+            // Selected rows that touch look like one block.
+            .rounded_t(px(if joins(ix.checked_sub(1)) { 0. } else { 8. }))
+            .rounded_b(px(if joins(ix.checked_add(1)) { 0. } else { 8. }))
             .when(selected, |cell| cell.bg(theme.selected))
             .when(!selected && !dragging, |cell| {
                 cell.hover(|cell| cell.bg(theme.raised))
             })
     }
 
-    fn name(&self, ix: usize, theme: Theme) -> Div {
+    fn name(&self, ix: usize, theme: Theme, arrow: Option<Stateful<Div>>) -> Div {
         let entry = &self.entries[self.shown[ix]];
         let icon = self.icons.for_entry(Path::new(&entry.name), entry.is_dir);
         div()
@@ -542,10 +597,11 @@ impl Explorer {
             .min_w_0()
             .flex()
             .items_center()
-            .gap(px(12.))
+            .children(arrow)
             .child(self.icons.draw_entry(&icon, 20., theme.of_icon(icon.icon)))
             .child(
                 div()
+                    .ml(px(12.))
                     .min_w_0()
                     .truncate()
                     .when(entry.is_hidden, |name| name.text_color(theme.muted))
@@ -560,21 +616,90 @@ impl Explorer {
         })
     }
 
-    fn fact(&self, entry: &Entry, column: Column) -> String {
+    pub(super) fn fact(&self, entry: &Entry, column: Column) -> String {
         match column {
             Column::Name => String::new(),
             Column::Size => match self.size_of(entry) {
-                Some(size) => format::size(size),
+                Some(size) => format::file_size(size),
                 None if entry.is_dir && self.settings.folder_sizes => "…".into(),
                 None => String::new(),
             },
             Column::Kind => format::kind(Path::new(&entry.name), entry.is_dir),
+            Column::Extension => {
+                let extension = Path::new(&entry.name).extension().filter(|_| !entry.is_dir);
+                let extension = extension.map(|extension| extension.to_string_lossy());
+                extension.unwrap_or_default().to_lowercase()
+            }
             Column::Modified => entry.modified.map(format::date).unwrap_or_default(),
             Column::Created => entry.created.map(format::date).unwrap_or_default(),
+            Column::Opened => entry.opened.map(format::date).unwrap_or_default(),
+            Column::Items => {
+                let items = self.facts.get(&entry.path).and_then(|fact| fact.items);
+                items.map(|items| items.to_string()).unwrap_or_default()
+            }
+            Column::Dimensions => {
+                let pixels = self.facts.get(&entry.path).and_then(|fact| fact.pixels);
+                pixels
+                    .map(|(w, h)| format!("{w} × {h}"))
+                    .unwrap_or_default()
+            }
+            Column::Owner => entry.owner.map_or_else(String::new, |id| {
+                self.owners
+                    .get(&id)
+                    .cloned()
+                    .unwrap_or_else(|| id.to_string())
+            }),
+            Column::Permissions => entry.mode.map(format::permissions).unwrap_or_default(),
+            Column::Target => {
+                let target = entry.target.as_ref();
+                target
+                    .map(|target| target.display().to_string())
+                    .unwrap_or_default()
+            }
         }
     }
 
-    fn row(&self, ix: usize, cells: Cells, theme: Theme) -> impl IntoElement + use<> {
+    /// The arrow that opens a folder in place, or room as wide as the arrow.
+    fn folder_arrow(&self, ix: usize, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let entry = &self.entries[self.shown[ix]];
+        let arrow = div()
+            .id("arrow")
+            .debug_selector(|| format!("arrow {ix}"))
+            .flex_none()
+            .w(px(ARROW))
+            .h_full()
+            .ml(px(self.depth(ix) as f32 * INDENT))
+            .flex()
+            .items_center()
+            .justify_center();
+        if !entry.is_dir {
+            return arrow;
+        }
+        let path = entry.path.clone();
+        arrow
+            .rounded(px(6.))
+            .cursor_pointer()
+            .group("arrow")
+            .hover(|arrow| arrow.bg(theme.hover))
+            .child(chevron("turn", self.is_expanded(&path), 11., theme.muted))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _, window, cx| {
+                    // The row must not take this as a click that selects or opens.
+                    cx.stop_propagation();
+                    window.focus(&this.focus, cx);
+                    this.toggle_folder(path.clone(), cx);
+                }),
+            )
+    }
+
+    fn row(
+        &self,
+        ix: usize,
+        cells: Cells,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let entry = &self.entries[self.shown[ix]];
         let selected = self.selected.contains(&ix);
         let columns = &self.settings.columns;
@@ -583,16 +708,24 @@ impl Explorer {
             .h(px(cells.height))
             .px(px(12.))
             .items_center()
-            .child(self.name(ix, theme))
-            .children(columns.shown.iter().map(|&column| {
+            .children(columns.shown.iter().enumerate().map(|(place, &column)| {
+                if column == Column::Name {
+                    return self
+                        .name(ix, theme, Some(self.folder_arrow(ix, theme, cx)))
+                        .h_full()
+                        // The arrow sticks out to the left, so the icons stay close to the edge.
+                        .ml(px(if place == 0 { -8. } else { 4. }))
+                        .into_any_element();
+                }
                 mono(self.fact(entry, column))
                     .w(px(columns.width(column)))
                     .flex_none()
-                    .pl(px(16.))
+                    .when(place > 0, |cell| cell.pl(px(16.)))
                     .truncate()
-                    .when(column == Column::Size, |cell| cell.text_right())
+                    .when(is_number(column), |cell| cell.text_right().pr(px(16.)))
                     .text_size(px(12.))
                     .text_color(if selected { theme.text } else { theme.muted })
+                    .into_any_element()
             }))
     }
 
@@ -600,30 +733,6 @@ impl Explorer {
 
     fn header(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let columns = &self.settings.columns;
-        let title = |column: Column, cx: &mut Context<Self>| {
-            let sorted = columns.sort == column;
-            div()
-                .id(column_name(column))
-                .debug_selector(|| format!("column {}", column_name(column)))
-                .h_full()
-                .flex()
-                .items_center()
-                .gap(px(6.))
-                .when(column == Column::Size, |title| title.justify_end())
-                .cursor_pointer()
-                .hover(|title| title.text_color(theme.text))
-                .when(sorted, |title| title.text_color(theme.text))
-                .child(div().truncate().child(column_name(column)))
-                .when(sorted, |title| {
-                    let arrow = if columns.descending {
-                        "M2.5 4.5L6 8L9.5 4.5"
-                    } else {
-                        "M2.5 7.5L6 4L9.5 7.5"
-                    };
-                    title.child(window_glyph(arrow, theme.accent).size(px(10.)).flex_none())
-                })
-                .on_click(cx.listener(move |this, _, _, cx| this.sort_by(column, cx)))
-        };
         let mut header = div()
             .id("header")
             .h(px(40.))
@@ -639,57 +748,132 @@ impl Explorer {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
-                    this.show_column_menu(event.position, window, cx);
+                    this.show_column_menu(None, event.position, window, cx);
                 }),
-            )
-            .child(title(Column::Name, cx).flex_1().min_w_0());
+            );
         for (ix, &column) in columns.shown.iter().enumerate() {
-            let edge = div()
-                .id(("edge", ix))
-                .debug_selector(|| format!("edge {}", column_name(column)))
-                .group("edge")
-                .absolute()
-                .left(px(-1.))
-                .top_0()
-                .h_full()
-                .w(px(11.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_col_resize()
-                .child(
-                    div()
-                        .w(px(1.))
-                        .h(px(16.))
-                        .bg(theme.track)
-                        .group_hover("edge", |line| line.w(px(3.)).h(px(24.)).bg(theme.accent)),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        if event.click_count == 2 {
-                            return this.reset_width(column, cx);
-                        }
-                        let columns = &this.settings.columns;
-                        this.resizing = Some(Resize {
-                            column: ix,
-                            from: event.position.x,
-                            widths: columns.shown.iter().map(|&c| columns.width(c)).collect(),
-                        });
-                    }),
-                );
+            let is_name = column == Column::Name;
+            let title = self
+                .column_title(column, theme, cx)
+                .when(ix > 0 && !is_name, |title| title.pl(px(16.)))
+                // Above the names, not above the arrows.
+                .when(is_name, |title| {
+                    title.pl(px(if ix == 0 { 16. } else { 28. }))
+                })
+                .when(is_number(column), |title| title.pr(px(16.)));
             header = header.child(
                 div()
                     .relative()
-                    .w(px(columns.width(column)))
                     .h_full()
-                    .flex_none()
-                    .child(title(column, cx).pl(px(16.)))
-                    .child(edge),
+                    .map(|cell| {
+                        if is_name {
+                            cell.flex_1().min_w_0()
+                        } else {
+                            cell.w(px(columns.width(column))).flex_none()
+                        }
+                    })
+                    .child(title)
+                    .when(ix > 0, |cell| cell.child(self.column_edge(ix, theme, cx))),
             );
         }
         header
+    }
+
+    /// Click: sort. Drag: change the order.
+    fn column_title(&self, column: Column, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let columns = &self.settings.columns;
+        let sorted = columns.sort == column;
+        let name = SharedString::from(column_name(column));
+        div()
+            .id(column_name(column))
+            .debug_selector(|| format!("column {name}"))
+            .h_full()
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .when(is_number(column), |title| title.justify_end())
+            .cursor_pointer()
+            .hover(|title| title.text_color(theme.text))
+            .when(sorted, |title| title.text_color(theme.text))
+            .child(div().truncate().child(name.clone()))
+            .when(sorted, |title| {
+                let arrow = if columns.descending {
+                    "M2.5 4.5L6 8L9.5 4.5"
+                } else {
+                    "M2.5 7.5L6 4L9.5 7.5"
+                };
+                title.child(window_glyph(arrow, theme.accent).size(px(10.)).flex_none())
+            })
+            .on_click(cx.listener(move |this, _, _, cx| this.sort_by(column, cx)))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.show_column_menu(Some(column), event.position, window, cx);
+                }),
+            )
+            .on_drag(DraggedColumn(column), move |_, at, _, cx| {
+                let name = name.clone();
+                cx.new(|_| Dragged { name, at })
+            })
+            .drag_over::<DraggedColumn>(move |title, _, _, _| {
+                title.bg(theme.selected).text_color(theme.text)
+            })
+            .on_drop(cx.listener(move |this, dragged: &DraggedColumn, _, cx| {
+                this.move_column(dragged.0, column, cx);
+            }))
+    }
+
+    /// The line between a column and the one before it.
+    fn column_edge(&self, ix: usize, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let shown = &self.settings.columns.shown;
+        let column = shown[ix];
+        // The name takes the room that is left, so a double click means its neighbor.
+        let sized = if column == Column::Name {
+            shown[ix - 1]
+        } else {
+            column
+        };
+        div()
+            .id(("edge", ix))
+            .debug_selector(|| format!("edge {}", column_name(column)))
+            .group("edge")
+            .absolute()
+            .left(px(-5.))
+            .top_0()
+            .h_full()
+            .w(px(11.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_col_resize()
+            .child(
+                div()
+                    .w(px(1.))
+                    .h(px(16.))
+                    .bg(theme.track)
+                    .group_hover("edge", |line| line.w(px(3.)).h(px(24.)).bg(theme.accent)),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if event.click_count == 2 {
+                        return this.reset_width(sized, cx);
+                    }
+                    let columns = &this.settings.columns;
+                    this.resizing = Some(Resize {
+                        column: ix,
+                        from: event.position.x,
+                        widths: columns.shown.iter().map(|&c| columns.width(c)).collect(),
+                    });
+                }),
+            )
+    }
+
+    pub(super) fn move_column(&mut self, column: Column, to: Column, cx: &mut Context<Self>) {
+        let shown = moved(self.settings.columns.shown.clone(), &column, &to);
+        self.change_now(|settings| settings.columns.shown = shown.clone(), cx);
     }
 
     pub(super) fn sort_by(&mut self, column: Column, cx: &mut Context<Self>) {
@@ -713,23 +897,30 @@ impl Explorer {
         );
     }
 
-    /// The edge follows the mouse: the column on its right gives what its left neighbor takes.
+    /// The edge follows the mouse: one neighbor gives what the other takes. The name takes the
+    /// room that is left, so next to it only the other column changes.
     pub(super) fn drag_edge(&mut self, at: Pixels, cx: &mut Context<Self>) {
         let Some(resize) = &self.resizing else { return };
         let mut widths = resize.widths.clone();
-        let ix = resize.column;
+        let shown = &self.settings.columns.shown;
+        let (left, right) = (resize.column - 1, resize.column);
         let (min, max) = COLUMN_WIDTH;
         let mut moved = f32::from(at - resize.from);
-        moved = moved.clamp(widths[ix] - max, widths[ix] - min);
-        if ix > 0 {
-            moved = moved.clamp(min - widths[ix - 1], max - widths[ix - 1]);
-            widths[ix - 1] += moved;
+        if shown[left] != Column::Name {
+            moved = moved.clamp(min - widths[left], max - widths[left]);
         }
-        widths[ix] -= moved;
+        if shown[right] != Column::Name {
+            moved = moved.clamp(widths[right] - max, widths[right] - min);
+        }
+        widths[left] += moved;
+        widths[right] -= moved;
         self.change_layout(
             |settings| {
                 let columns = &mut settings.columns;
-                columns.widths = columns.shown.iter().copied().zip(widths.clone()).collect();
+                let sized = columns.shown.iter().copied().zip(widths.clone());
+                columns.widths = sized
+                    .filter(|(column, _)| *column != Column::Name)
+                    .collect();
             },
             cx,
         );
@@ -859,7 +1050,7 @@ impl Explorer {
         let picture = self.image(current, Side::Large, 128., theme, cx);
         let entry = &self.entries[self.shown[current]];
         let mut facts = vec![format::kind(Path::new(&entry.name), entry.is_dir)];
-        facts.extend(self.size_of(entry).map(format::size));
+        facts.extend(self.size_of(entry).map(format::file_size));
         facts.extend(entry.modified.map(format::date));
         let title = div()
             .flex_none()
@@ -972,7 +1163,7 @@ impl Explorer {
                     this.press_right(None, event.position, window, cx);
                 }),
             )
-            .child(self.icons.draw(icon, 48., theme.track))
+            .child(self.icons.draw(icon, 48., theme.muted))
             .child(text)
             .into_any_element()
     }
@@ -998,8 +1189,8 @@ impl Explorer {
                 .flex()
                 .flex_none()
                 .items_center()
-                .gap(px(12.))
-                .child(div().w(px(96.)).child(meter(disk.fill(), 12, 6., theme)))
+                .gap(px(8.))
+                .child(ring(disk.fill(), 14., theme))
                 .child(format!("{} free", format::size(disk.free)))
         });
         Some(
@@ -1032,7 +1223,7 @@ impl Explorer {
                 .iter()
                 .filter_map(|&ix| self.entries.get(*self.shown.get(ix)?));
             let sizes: Option<Vec<u64>> = entries.map(|entry| self.size_of(entry)).collect();
-            let size = sizes.map(|sizes| format!(", {}", format::size(sizes.iter().sum())));
+            let size = sizes.map(|sizes| format!(", {}", format::file_size(sizes.iter().sum())));
             return format!(
                 "{} selected{}",
                 self.selected.len(),
@@ -1041,7 +1232,7 @@ impl Explorer {
         }
         let is_folder = |ix: &&usize| self.entries[**ix].is_dir;
         let folders = self.shown.iter().filter(is_folder).count();
-        let hidden = self.entries.len() - self.shown.len();
+        let hidden = self.hidden;
         let mut text = format!(
             "{}, {}",
             format::count(folders, "folder", "folders"),
@@ -1074,7 +1265,7 @@ impl Explorer {
             .flex_none()
             .gap(px(2.))
             .children(views.map(|(view, glyph)| {
-                let open = self.settings.view == view;
+                let open = self.view == view;
                 let color = if open { theme.accent } else { theme.muted };
                 div()
                     .id(view_name(view))
@@ -1092,11 +1283,55 @@ impl Explorer {
             }))
     }
 
+    /// Changes how the open folder is shown, and the others too if the settings say so.
     pub(super) fn set_view(&mut self, view: View, cx: &mut Context<Self>) {
-        self.change_now(|settings| settings.view = view, cx);
+        match (&self.page, self.settings.view_per_folder) {
+            (Page::Folder(dir), true) => {
+                let dir = dir.clone();
+                let own = (view != self.settings.view).then_some(view);
+                if let Some(overrides) = self.overrides()
+                    && let Err(error) = overrides.set_view(&dir, own)
+                {
+                    self.report(format!("Cannot remember the view: {error}"), cx);
+                }
+            }
+            (Page::Folder(_), false) => self.change_now(|settings| settings.view = view, cx),
+            _ => return,
+        }
+        self.use_view(view, cx);
+    }
+
+    fn use_view(&mut self, view: View, cx: &mut Context<Self>) {
+        if self.view == view {
+            return;
+        }
+        // Folders are only opened in place in the details view, so the rows can change.
+        self.view = view;
+        self.filter();
+        self.read_facts(cx);
         self.scroll_to_cursor();
+        cx.notify();
+    }
+
+    /// The view of the open folder, from the settings and what was chosen for this folder.
+    pub(super) fn choose_view(&mut self, cx: &mut Context<Self>) {
+        let mut view = self.settings.view;
+        if self.settings.view_per_folder
+            && let Page::Folder(dir) = self.page.clone()
+            && let Some(own) = self.overrides().and_then(|overrides| overrides.view(&dir))
+        {
+            view = own;
+        }
+        self.use_view(view, cx);
     }
 }
+
+/// Columns that are aligned to the right.
+fn is_number(column: Column) -> bool {
+    matches!(column, Column::Size | Column::Items | Column::Dimensions)
+}
+
+struct DraggedColumn(Column);
 
 pub(super) fn view_name(view: View) -> &'static str {
     match view {
@@ -1114,6 +1349,13 @@ pub(super) fn column_name(column: Column) -> &'static str {
         Column::Kind => "Type",
         Column::Modified => "Modified",
         Column::Created => "Created",
+        Column::Extension => "Extension",
+        Column::Opened => "Last opened",
+        Column::Items => "Items",
+        Column::Dimensions => "Dimensions",
+        Column::Owner => "Owner",
+        Column::Permissions => "Permissions",
+        Column::Target => "Link target",
     }
 }
 

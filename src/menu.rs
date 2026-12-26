@@ -17,6 +17,7 @@ use gpui::{
 };
 
 use crate::icon::{DEFAULT_SIZE, Icon, IconSet};
+use crate::motion::drop_in;
 use crate::theme::{MONO, SANS, Theme};
 use crate::widgets::mono;
 
@@ -737,7 +738,11 @@ impl Render for Menu {
             .map(|depth| {
                 anchored()
                     .position(self.levels[depth].area.origin)
-                    .child(self.panel(depth, theme, cx))
+                    .child(drop_in(
+                        div().child(self.panel(depth, theme, cx)),
+                        5.,
+                        ("menu in", depth),
+                    ))
             })
             .collect();
         let menu = cx.entity();

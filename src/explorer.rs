@@ -5,6 +5,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -13,8 +14,8 @@ use std::time::Duration;
 
 use gpui::{
     Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, MouseButton, MouseMoveEvent,
-    NavigationDirection, Pixels, ScrollStrategy, Subscription, UniformListScrollHandle, Window,
-    div, prelude::*, px,
+    NavigationDirection, Pixels, ScrollStrategy, SharedString, Subscription,
+    UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
 use crate::actions::*;
@@ -26,6 +27,8 @@ use crate::input::{Input, InputEvent};
 use crate::keymap::{self, first_key};
 use crate::listing::{self, Entry};
 use crate::menu::Menu;
+use crate::motion::fade_in;
+use crate::overrides::Overrides;
 use crate::paths::Paths;
 use crate::places::{Disk, Place, disks, user_folders};
 use crate::settings::{self, Settings, StartPage, View};
@@ -61,6 +64,20 @@ pub struct Explorer {
     /// Everything in the folder; `shown` holds the indexes that are listed.
     entries: Vec<Entry>,
     shown: Vec<usize>,
+    /// How many of `entries` belong to the folder itself. After them come those of folders that
+    /// are opened in place.
+    top: usize,
+    expanded: HashMap<PathBuf, Range<usize>>,
+    /// For each of `shown`: inside how many opened folders it is.
+    depths: Vec<usize>,
+    /// Number of entries that are not shown because they are hidden files.
+    hidden: usize,
+    facts: HashMap<PathBuf, Fact>,
+    /// User names by number.
+    owners: HashMap<u32, String>,
+    /// How the open folder is shown.
+    view: View,
+    overrides: Option<Overrides>,
     /// Indexes into `shown`.
     selected: BTreeSet<usize>,
     /// Where the keyboard is, and where a selection with Shift starts.
@@ -73,6 +90,8 @@ pub struct Explorer {
     /// Counts up with every read, so a slow old one cannot replace a newer one.
     read: usize,
     error: Option<String>,
+    /// The error is about missing permission.
+    is_locked: bool,
     pub folders: Vec<Place>,
     pub disks: Vec<Disk>,
     /// Number of visible entries in the user folders.
@@ -130,6 +149,9 @@ impl Explorer {
             None => (Settings::default(), None),
         };
         theme::choose(&settings.appearance);
+        crate::format::choose_sizes(settings.sizes);
+        // Tests look at the window at once.
+        cx.set_reduce_motion(cfg!(test) || !settings.appearance.animations);
         for problem in bind_keys(&settings.keymap, cx) {
             eprintln!("usrfm: {problem}");
         }
@@ -141,6 +163,14 @@ impl Explorer {
             forward: Vec::new(),
             entries: Vec::new(),
             shown: Vec::new(),
+            top: 0,
+            expanded: HashMap::new(),
+            depths: Vec::new(),
+            hidden: 0,
+            facts: HashMap::new(),
+            owners: owners(),
+            view: settings.view,
+            overrides: None,
             selected: BTreeSet::new(),
             cursor: None,
             anchor: 0,
@@ -149,6 +179,7 @@ impl Explorer {
             loading: false,
             read: 0,
             error: None,
+            is_locked: false,
             folders: user_folders(),
             disks: Vec::new(),
             counts: HashMap::new(),
@@ -231,6 +262,11 @@ impl Explorer {
         self.page = page;
         self.entries.clear();
         self.shown.clear();
+        self.top = 0;
+        self.expanded.clear();
+        self.depths.clear();
+        self.hidden = 0;
+        self.facts.clear();
         self.selected.clear();
         self.cursor = None;
         self.press = None;
@@ -238,6 +274,7 @@ impl Explorer {
         self.address = None;
         self.error = None;
         self.menu_open = false;
+        self.choose_view(cx);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.read_folder(cx);
         cx.notify();
@@ -256,7 +293,15 @@ impl Explorer {
         let read = self.read;
         let result = cx.background_spawn({
             let dir = dir.clone();
-            async move { listing::read(&dir) }
+            let expanded: Vec<_> = self.expanded.keys().cloned().collect();
+            async move {
+                let entries = listing::read(&dir)?;
+                // Folders that are gone or closed to us are not opened again.
+                let inside = expanded
+                    .into_iter()
+                    .filter_map(|path| Some((listing::read(&path).ok()?, path)));
+                Ok::<_, std::io::Error>((entries, inside.collect::<Vec<_>>()))
+            }
         });
         cx.spawn(async move |this, cx| {
             let result = result.await;
@@ -271,15 +316,28 @@ impl Explorer {
                     .into_iter()
                     .chain(this.select_path.take())
                     .collect();
+                this.expanded.clear();
+                this.facts.clear();
+                this.is_locked = false;
                 match result {
-                    Ok(entries) => {
+                    Ok((entries, inside)) => {
+                        this.top = entries.len();
                         this.entries = entries;
+                        for (entries, path) in inside {
+                            this.add_children(path, entries);
+                        }
                         this.error = None;
                         this.remember(&dir);
                     }
                     Err(error) => {
                         this.entries.clear();
-                        this.error = Some(format!("Cannot open this folder: {error}"));
+                        this.top = 0;
+                        this.is_locked = error.kind() == std::io::ErrorKind::PermissionDenied;
+                        this.error = Some(if this.is_locked {
+                            "You do not have permission to open this folder".into()
+                        } else {
+                            format!("Cannot open this folder: {}", reason(&error))
+                        });
                     }
                 }
                 this.selected.clear();
@@ -292,7 +350,8 @@ impl Explorer {
                 if let Some(ix) = this.cursor.filter(|_| this.selected.len() == 1) {
                     this.select_only(ix, cx);
                 }
-                this.add_up_folders(cx);
+                this.add_up_folders(false, cx);
+                this.read_facts(cx);
                 cx.notify();
             })
             .ok();
@@ -363,8 +422,7 @@ impl Explorer {
         let program = extension.and_then(|e| self.settings.open.programs.get(&e).cloned());
         match program.as_deref() {
             Some([program, args @ ..]) => {
-                let mut args: Vec<std::ffi::OsString> = args.iter().map(Into::into).collect();
-                args.push(path.into());
+                let args = crate::apps::with_file(args, path);
                 let dir = path.parent().unwrap_or(path);
                 if let Err(error) = crate::launch::spawn(program, args, dir) {
                     self.report(format!("Cannot start {program}: {error}"), cx);
@@ -537,7 +595,8 @@ impl Explorer {
     }
 
     /// One folder after the other, so the disk stays usable. Leaving the folder stops it.
-    fn add_up_folders(&mut self, cx: &mut Context<Self>) {
+    /// `only_new` skips folders whose size is known.
+    fn add_up_folders(&mut self, only_new: bool, cx: &mut Context<Self>) {
         self.stop_sizes
             .store(true, std::sync::atomic::Ordering::Relaxed);
         if !self.settings.folder_sizes {
@@ -547,7 +606,10 @@ impl Explorer {
         self.stop_sizes = stop.clone();
         let is_folder = |ix: &&usize| self.entries[**ix].is_dir;
         let folders = self.shown.iter().filter(is_folder);
-        let folders: Vec<_> = folders.map(|&ix| self.entries[ix].path.clone()).collect();
+        let folders: Vec<_> = folders
+            .map(|&ix| self.entries[ix].path.clone())
+            .filter(|path| !only_new || !self.sizes.contains_key(path))
+            .collect();
         cx.spawn(async move |this, cx| {
             for path in folders {
                 let (dir, stopped) = (path.clone(), stop.clone());
@@ -611,6 +673,26 @@ impl Explorer {
             }
         }
         self.state.as_ref()
+    }
+
+    /// Opened when it is needed first.
+    fn overrides(&mut self) -> Option<&Overrides> {
+        if self.overrides.is_none() {
+            let path = &self.paths.as_ref()?.settings;
+            match Overrides::open(&path.with_file_name("overrides.db")) {
+                Ok(overrides) => self.overrides = Some(overrides),
+                Err(error) => eprintln!("usrfm: cannot open overrides.db: {error}"),
+            }
+        }
+        self.overrides.as_ref()
+    }
+
+    /// Every folder looks like the settings say again.
+    pub fn forget_views(&mut self, cx: &mut Context<Self>) {
+        if let Some(Err(error)) = self.overrides().map(Overrides::clear) {
+            self.report(format!("Cannot forget the views: {error}"), cx);
+        }
+        self.choose_view(cx);
     }
 
     fn load_recent(&mut self) {
@@ -683,6 +765,10 @@ impl Explorer {
         }
         if old.appearance != self.settings.appearance {
             theme::choose(&self.settings.appearance);
+            cx.set_reduce_motion(cfg!(test) || !self.settings.appearance.animations);
+        }
+        if old.sizes != self.settings.sizes {
+            crate::format::choose_sizes(self.settings.sizes);
         }
         if old.show_hidden != self.settings.show_hidden
             || (old.columns.sort, old.columns.descending)
@@ -693,7 +779,13 @@ impl Explorer {
         if old.folder_sizes != self.settings.folder_sizes
             || old.show_hidden != self.settings.show_hidden
         {
-            self.add_up_folders(cx);
+            self.add_up_folders(true, cx);
+        }
+        if old.columns != self.settings.columns || old.show_hidden != self.settings.show_hidden {
+            self.read_facts(cx);
+        }
+        if (old.view, old.view_per_folder) != (self.settings.view, self.settings.view_per_folder) {
+            self.choose_view(cx);
         }
         if old.recent != self.settings.recent {
             self.load_recent();
@@ -751,10 +843,27 @@ mod computer;
 mod explorer_menu;
 #[path = "files.rs"]
 mod files;
+#[path = "tree.rs"]
+mod tree;
 #[path = "view.rs"]
 mod view;
 
 use files::{Pictures, Press, Resize};
+use tree::{Fact, reason};
+
+/// User names by number, for the owner column.
+fn owners() -> HashMap<u32, String> {
+    #[cfg(unix)]
+    {
+        let Ok(users) = sysinfo::Users::new_with_refreshed_list() else {
+            return HashMap::new();
+        };
+        let name = |user: &sysinfo::User| (**user.id(), user.name().to_string());
+        users.iter().map(name).collect()
+    }
+    #[cfg(not(unix))]
+    HashMap::new()
+}
 
 impl Render for Explorer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -806,10 +915,18 @@ impl Render for Explorer {
                             this.move_cursor(0, 1, false, cx)
                         }))
                         .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
-                            this.move_cursor(-1, 0, false, cx)
+                            if this.view == View::Details {
+                                this.step_out(cx);
+                            } else {
+                                this.move_cursor(-1, 0, false, cx);
+                            }
                         }))
                         .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
-                            this.move_cursor(1, 0, false, cx)
+                            if this.view == View::Details {
+                                this.step_in(cx);
+                            } else {
+                                this.move_cursor(1, 0, false, cx);
+                            }
                         }))
                         .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
                             this.move_cursor(0, FAR_UP, false, cx)
@@ -925,7 +1042,10 @@ impl Render for Explorer {
                                 .bg(theme.panel)
                                 .border_1()
                                 .border_color(theme.border)
-                                .child(page)
+                                .child(fade_in(
+                                    div().flex_1().min_h_0().flex().flex_col().child(page),
+                                    SharedString::from(format!("page {:?}", self.page)),
+                                ))
                                 .children(self.problem.clone().map(|text| {
                                     div()
                                         .flex_none()

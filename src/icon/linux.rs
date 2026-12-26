@@ -73,6 +73,12 @@ fn names(icon: Icon) -> (Kind, Names) {
         ],
         Icon::Folder => &["folder", "inode-directory"],
         Icon::Forward => &["go-next", "go-next-symbolic"],
+        Icon::Lock => &[
+            "object-locked",
+            "changes-prevent-symbolic",
+            "system-lock-screen",
+            "lock",
+        ],
         Icon::Hidden => &[
             "view-hidden",
             "view-conceal-symbolic",
@@ -109,6 +115,7 @@ fn names(icon: Icon) -> (Kind, Names) {
         | Icon::Copy
         | Icon::Forward
         | Icon::Hidden
+        | Icon::Lock
         | Icon::Menu
         | Icon::Refresh
         | Icon::Settings

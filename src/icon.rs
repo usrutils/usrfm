@@ -47,7 +47,7 @@ icons! {
     Archive => "archive", Back => "back", Check => "check", Chevron => "chevron", Code => "code",
     Computer => "computer", Copy => "copy", Desktop => "desktop", Disk => "disk", Documents => "documents",
     Downloads => "downloads", File => "file", Folder => "folder", Forward => "forward",
-    Hidden => "hidden", Home => "home", Menu => "menu", Music => "music", Pictures => "pictures",
+    Hidden => "hidden", Home => "home", Lock => "lock", Menu => "menu", Music => "music", Pictures => "pictures",
     Refresh => "refresh", Settings => "settings", Terminal => "terminal", Text => "text", Up => "up", Usb => "usb",
     Videos => "videos", Visible => "visible", Window => "window",
 }

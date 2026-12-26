@@ -21,6 +21,12 @@ pub struct Entry {
     pub modified: Option<SystemTime>,
     /// None where the file system does not know it.
     pub created: Option<SystemTime>,
+    pub opened: Option<SystemTime>,
+    /// Permission bits and user number, on Unix.
+    pub mode: Option<u32>,
+    pub owner: Option<u32>,
+    /// Where a link points to.
+    pub target: Option<PathBuf>,
 }
 
 /// Number of entries that are not hidden.
@@ -44,12 +50,40 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
             is_hidden: is_hidden(&item),
             size: meta.as_ref().filter(|_| !is_dir).map(fs::Metadata::len),
             modified: meta.as_ref().and_then(|meta| meta.modified().ok()),
-            created: meta.and_then(|meta| meta.created().ok()),
+            created: meta.as_ref().and_then(|meta| meta.created().ok()),
+            opened: meta.as_ref().and_then(|meta| meta.accessed().ok()),
+            mode: meta.as_ref().and_then(mode),
+            owner: meta.as_ref().and_then(owner),
+            target: item
+                .file_type()
+                .is_ok_and(|kind| kind.is_symlink())
+                .then(|| fs::read_link(&path).ok())
+                .flatten(),
             path,
         });
     }
     entries.sort_by(compare);
     Ok(entries)
+}
+
+#[cfg(unix)]
+fn mode(meta: &fs::Metadata) -> Option<u32> {
+    Some(std::os::unix::fs::MetadataExt::mode(meta))
+}
+
+#[cfg(unix)]
+fn owner(meta: &fs::Metadata) -> Option<u32> {
+    Some(std::os::unix::fs::MetadataExt::uid(meta))
+}
+
+#[cfg(not(unix))]
+fn mode(_: &fs::Metadata) -> Option<u32> {
+    None
+}
+
+#[cfg(not(unix))]
+fn owner(_: &fs::Metadata) -> Option<u32> {
+    None
 }
 
 fn is_hidden(item: &fs::DirEntry) -> bool {
@@ -88,6 +122,10 @@ mod tests {
             size: None,
             modified: None,
             created: None,
+            opened: None,
+            mode: None,
+            owner: None,
+            target: None,
         }
     }
 

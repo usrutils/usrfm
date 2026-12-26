@@ -30,6 +30,10 @@ pub struct Settings {
     pub appearance: Appearance,
     pub icons: IconSettings,
     pub columns: Columns,
+    /// Remember the view of each folder. `view` is for the others.
+    pub view_per_folder: bool,
+    pub sizes: Sizes,
+    pub computer: Computer,
     pub sidebar: Sidebar,
     pub start: Start,
     pub open: Opening,
@@ -56,6 +60,7 @@ pub struct Appearance {
     pub accent: Option<String>,
     pub row_height: f32,
     pub font_size: f32,
+    pub animations: bool,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,8 +109,81 @@ pub enum Column {
     Name,
     Size,
     Kind,
+    Extension,
     Modified,
     Created,
+    Opened,
+    /// Number of things in a folder.
+    Items,
+    /// Width and height of an image.
+    Dimensions,
+    Owner,
+    Permissions,
+    /// Where a link points to.
+    Target,
+}
+
+impl Column {
+    pub const ALL: [Self; 12] = [
+        Self::Name,
+        Self::Size,
+        Self::Kind,
+        Self::Extension,
+        Self::Modified,
+        Self::Created,
+        Self::Opened,
+        Self::Items,
+        Self::Dimensions,
+        Self::Owner,
+        Self::Permissions,
+        Self::Target,
+    ];
+
+    /// Columns that this system can fill.
+    pub fn available() -> impl Iterator<Item = Self> {
+        let unix = |column: &Self| cfg!(unix) || !matches!(column, Self::Owner | Self::Permissions);
+        Self::ALL.into_iter().filter(unix)
+    }
+}
+
+/// How file sizes are written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sizes {
+    pub units: Units,
+    /// For files only. Disks always use the unit that fits.
+    pub unit: Unit,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Units {
+    /// 1 kB is 1000 bytes.
+    #[default]
+    Decimal,
+    /// 1 KiB is 1024 bytes.
+    Binary,
+    /// 1 KB is 1024 bytes, as in Windows.
+    Windows,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Unit {
+    #[default]
+    Auto,
+    Bytes,
+    Kilo,
+    Mega,
+    Giga,
+}
+
+/// The My PC page.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Computer {
+    /// `disks`, `personal` and `recent`.
+    pub hidden: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -113,7 +191,7 @@ pub enum Column {
 pub struct Columns {
     pub sort: Column,
     pub descending: bool,
-    /// Columns after the name, from left to right.
+    /// From left to right. The name is always there.
     pub shown: Vec<Column>,
     pub widths: BTreeMap<Column, f32>,
 }
@@ -122,7 +200,9 @@ impl Columns {
     pub fn width(&self, column: Column) -> f32 {
         let default = match column {
             Column::Size => 96.,
-            Column::Kind => 120.,
+            Column::Kind | Column::Dimensions | Column::Permissions => 120.,
+            Column::Extension | Column::Items | Column::Owner => 96.,
+            Column::Target => 220.,
             _ => 152.,
         };
         self.widths.get(&column).copied().unwrap_or(default)
@@ -211,6 +291,9 @@ impl Default for Settings {
             appearance: Appearance::default(),
             icons: IconSettings::default(),
             columns: Columns::default(),
+            view_per_folder: true,
+            sizes: Sizes::default(),
+            computer: Computer::default(),
             sidebar: Sidebar::default(),
             start: Start::default(),
             open: Opening::default(),
@@ -227,6 +310,7 @@ impl Default for Appearance {
             accent: None,
             row_height: 34.,
             font_size: 13.,
+            animations: true,
         }
     }
 }
@@ -250,7 +334,7 @@ impl Default for Columns {
         Self {
             sort: Column::default(),
             descending: false,
-            shown: vec![Column::Size, Column::Modified],
+            shown: vec![Column::Name, Column::Size, Column::Modified],
             widths: BTreeMap::new(),
         }
     }
@@ -302,12 +386,16 @@ fn parse(text: &str) -> Result<Settings, String> {
     for width in columns.widths.values_mut() {
         *width = limit(*width, COLUMN_WIDTH, 120.);
     }
-    let mut seen = vec![Column::Name];
+    let mut seen = Vec::new();
     columns.shown.retain(|column| {
         let new = !seen.contains(column);
         seen.push(*column);
         new
     });
+    // Files from before the name could be moved do not list it.
+    if !seen.contains(&Column::Name) {
+        columns.shown.insert(0, Column::Name);
+    }
     Ok(settings)
 }
 
@@ -488,9 +576,11 @@ mod tests {
     }
 
     #[test]
-    fn name_is_always_the_first_column() {
+    fn name_is_always_shown() {
         let settings = parse("[columns]\nshown = [\"size\", \"name\", \"size\"]").unwrap();
-        assert_eq!(settings.columns.shown, [Column::Size]);
+        assert_eq!(settings.columns.shown, [Column::Size, Column::Name]);
+        let settings = parse("[columns]\nshown = [\"size\"]").unwrap();
+        assert_eq!(settings.columns.shown, [Column::Name, Column::Size]);
     }
 
     #[test]

@@ -4,67 +4,107 @@
 //! Small parts that several pages use.
 
 use gpui::{
-    AnyElement, BoxShadow, Div, FontWeight, MouseButton, Rgba, SharedString, Stateful, div,
-    prelude::*, px, relative,
+    AnimationExt, AnyElement, AnyView, App, BoxShadow, Context, Div, ElementId, FontWeight,
+    MouseButton, Rgba, SharedString, Stateful, Transformation, Window, div, percentage, prelude::*,
+    px, relative,
 };
 
-use crate::theme::{MONO, Theme};
+use crate::motion::{fade_in, mix, spring};
+use crate::theme::{MONO, SANS, Theme};
 
-/// A meter of blocks, like the pixels of the logo.
-pub fn meter(part: f32, blocks: usize, height: f32, theme: Theme) -> Div {
-    let color = if part > 0.9 {
+/// The color of a disk that is this full.
+fn fill_color(part: f32, theme: Theme) -> Rgba {
+    if part > 0.9 {
         theme.danger
     } else {
         theme.accent
-    };
-    blocks_meter(part, blocks, height, color, theme)
+    }
 }
 
-/// Like `meter`, with a fixed color. For progress, where almost full is good.
-pub fn blocks_meter(part: f32, blocks: usize, height: f32, color: Rgba, theme: Theme) -> Div {
-    // Anything above zero shows at least one block, and only a full meter shows all.
-    let filled = match (part * blocks as f32).round() as usize {
-        0 if part > 0. => 1,
-        n if n >= blocks && part < 1. => blocks - 1,
-        n => n,
+/// How full a disk is, as a small ring.
+pub fn ring(part: f32, size: f32, theme: Theme) -> Div {
+    let circle = |dash: String, color: Rgba| {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#000" stroke-width="3.5" transform="rotate(-90 8 8)"{dash}/></svg>"##
+        );
+        gpui::svg()
+            .data(svg.as_bytes())
+            .absolute()
+            .size_full()
+            .text_color(color)
     };
+    // Whole percents, so the same few pictures are used again.
+    let percent = (part * 100.).round();
+    let length = percent / 100. * std::f32::consts::TAU * 6.;
     div()
-        .w_full()
-        .h(px(height))
-        .flex()
-        .gap(px((height / 4.).max(2.).floor()))
-        .children((0..blocks).map(move |ix| {
-            let color = if ix < filled { color } else { theme.track };
-            div().flex_1().h_full().bg(color)
-        }))
+        .relative()
+        .flex_none()
+        .size(px(size))
+        .child(circle(String::new(), theme.track))
+        .when(percent > 0., |ring| {
+            let dash = format!(r#" stroke-dasharray="{length:.2} 100""#);
+            ring.child(circle(dash, fill_color(part, theme)))
+        })
 }
 
-/// 100 blocks, one for each percent, filled from left to right.
-pub fn percent_blocks(part: f32, theme: Theme) -> Div {
-    const ROWS: usize = 4;
-    let color = if part > 0.9 {
-        theme.danger
-    } else {
-        theme.accent
-    };
-    let filled = (part * 100.).round() as usize;
+/// How full a disk is, as a bar.
+pub fn disk_bar(id: impl Into<SharedString>, part: f32, theme: Theme) -> Div {
+    bar(id, part, fill_color(part, theme), theme)
+}
+
+/// A bar that fills from left to right and moves smoothly to a new value.
+pub fn bar(id: impl Into<SharedString>, part: f32, color: Rgba, theme: Theme) -> Div {
+    let fill = div().h_full().rounded_full().bg(color);
     div()
         .w_full()
-        .flex()
-        .flex_col()
-        .gap(px(3.))
-        .children((0..ROWS).map(move |row| {
-            div()
-                .flex()
-                .gap(px(3.))
-                .children((0..100 / ROWS).map(move |column| {
-                    let on = column * ROWS + row < filled;
-                    div()
-                        .flex_1()
-                        .h(px(11.))
-                        .bg(if on { color } else { theme.track })
-                }))
-        }))
+        .h(px(8.))
+        .flex_none()
+        .rounded_full()
+        .overflow_hidden()
+        .bg(theme.track)
+        .child(
+            fill.with_spring(id.into(), spring(part).from(0.), |fill, part| {
+                fill.w(relative(part.clamp(0., 1.)))
+            }),
+        )
+}
+
+/// A line of text that appears when the mouse rests on something.
+struct Tip(SharedString);
+
+impl Render for Tip {
+    fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window);
+        let tip = div()
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(7.))
+            .bg(theme.raised)
+            .border_1()
+            .border_color(theme.border)
+            .shadow_md()
+            .text_color(theme.text)
+            .font_family(SANS)
+            .text_size(px(12.))
+            .child(self.0.clone());
+        fade_in(tip, "tip")
+    }
+}
+
+/// For `.tooltip(…)`.
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text = text.into();
+    move |_, cx| cx.new(|_| Tip(text.clone())).into()
+}
+
+/// The small arrow of something that can be opened: to the right, or down when open.
+pub fn chevron(id: impl Into<ElementId>, open: bool, size: f32, color: Rgba) -> impl IntoElement {
+    let arrow = window_glyph("M4.5 2.5L8 6L4.5 9.5", color)
+        .size(px(size))
+        .flex_none();
+    arrow.with_spring(id, spring(if open { 1. } else { 0. }), |arrow, part| {
+        arrow.with_transformation(Transformation::rotate(percentage(part * 0.25)))
+    })
 }
 
 pub fn mono(text: impl Into<SharedString>) -> Div {
@@ -77,16 +117,6 @@ pub fn heading(text: impl Into<SharedString>) -> Div {
         .font_weight(FontWeight::BOLD)
         .text_size(px(15.))
         .child(text.into())
-}
-
-pub fn section(title: impl Into<SharedString>, content: impl IntoElement) -> Div {
-    div()
-        .flex()
-        .flex_none()
-        .flex_col()
-        .gap(px(14.))
-        .child(heading(title))
-        .child(content)
 }
 
 /// The scrolling body of a page.
@@ -123,24 +153,26 @@ pub fn button(name: impl Into<SharedString>, theme: Theme) -> Stateful<Div> {
 
 pub fn switch(id: impl Into<SharedString>, on: bool, theme: Theme) -> Stateful<Div> {
     let id = id.into();
+    let part = if on { 1. } else { 0. };
+    let fill = div().absolute().inset_0().rounded(px(11.)).bg(theme.accent);
+    let knob = div().absolute().top(px(3.)).size(px(16.)).rounded_full();
     div()
         .debug_selector(|| id.to_string())
         .id(id)
+        .relative()
         .w(px(40.))
         .h(px(22.))
         .flex_none()
-        .p(px(3.))
-        .flex()
-        .rounded(px(5.))
+        .rounded(px(11.))
         .cursor_pointer()
-        .bg(if on { theme.accent } else { theme.track })
-        .when(on, |switch| switch.justify_end())
-        .child(
-            div()
-                .size(px(16.))
-                .rounded(px(3.))
-                .bg(if on { theme.panel } else { theme.text }),
-        )
+        .bg(theme.track)
+        .child(fill.with_spring("fill", spring(part), |fill, part| {
+            fill.opacity(part.clamp(0., 1.))
+        }))
+        .child(knob.with_spring("knob", spring(part), move |knob, part| {
+            knob.left(px(3. + 18. * part))
+                .bg(mix(theme.text, theme.panel, part))
+        }))
 }
 
 pub fn problem(text: String, theme: Theme) -> Div {
@@ -288,27 +320,33 @@ pub fn segments(theme: Theme) -> Div {
 
 pub fn segment(name: impl Into<SharedString>, chosen: bool, theme: Theme) -> Stateful<Div> {
     let name = name.into();
+    let fill = div()
+        .absolute()
+        .inset_0()
+        .rounded(px(5.))
+        .bg(theme.selected);
+    let part = if chosen { 1. } else { 0. };
     let segment = div()
         .id(name.clone())
         .debug_selector(|| format!("choice {name}"))
+        .relative()
         .h(px(26.))
         .px(px(12.))
         .flex()
         .flex_none()
         .items_center()
         .rounded(px(5.))
+        .bg(theme.panel)
         .cursor_pointer()
-        .map(|segment| {
-            if chosen {
-                segment.bg(theme.selected)
-            } else {
-                segment
-                    .bg(theme.panel)
-                    .text_color(theme.muted)
-                    .hover(|segment| segment.bg(theme.hover).text_color(theme.text))
-            }
+        .when(!chosen, |segment| {
+            segment
+                .text_color(theme.muted)
+                .hover(|segment| segment.bg(theme.hover).text_color(theme.text))
         })
-        .child(name);
+        .child(fill.with_spring("chosen", spring(part), |fill, part| {
+            fill.opacity(part.clamp(0., 1.))
+        }))
+        .child(div().relative().child(name));
     keyboard(segment, theme)
 }
 

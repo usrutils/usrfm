@@ -287,6 +287,10 @@ fn adds_and_removes_programs(cx: &mut TestAppContext) {
     cx.simulate_input("png, .JPG");
     click(cx, "button Add");
     assert!(programs(cx).is_empty());
+    click(cx, "program new");
+    // The second entry of the list, after "Choose a file…".
+    cx.simulate_keystrokes("down down enter");
+    cx.run_until_parked();
     click(cx, "field program");
     cx.simulate_input("gimp");
     cx.simulate_keystrokes("enter");
@@ -566,7 +570,13 @@ fn views_show_the_same_files(cx: &mut TestAppContext) {
     let (view, cx) = open(&files, files.page(""), cx);
     for name in ["view List", "view Grid", "view Gallery", "view Details"] {
         click(cx, name);
-        cx.simulate_keystrokes("home right right");
+        // Right opens folders in the details view.
+        let keys = if name == "view Details" {
+            "home down down"
+        } else {
+            "home right right"
+        };
+        cx.simulate_keystrokes(keys);
         cx.run_until_parked();
         assert_eq!(selected(&view, cx), [2], "{name}");
         assert!(cx.debug_bounds("row 2").is_some(), "{name}");
@@ -646,4 +656,149 @@ fn wormhole_dialog_keeps_the_keys(cx: &mut TestAppContext) {
     cx.simulate_keystrokes("backspace");
     cx.run_until_parked();
     assert_eq!(page(&view, cx), files.page(""));
+}
+
+#[gpui::test]
+fn folders_open_in_place(cx: &mut TestAppContext) {
+    let files = Files::new();
+    fs::write(files.0.join("files/sub/.dot"), "").unwrap();
+    fs::write(files.0.join("files/sub/deep/z.txt"), "").unwrap();
+    let (view, cx) = open(&files, files.page(""), cx);
+    click(cx, "arrow 0");
+    assert_eq!(names(&view, cx), ["sub", "deep", "a.txt"]);
+    // The arrow neither selects nor leaves the folder.
+    assert_eq!(selected(&view, cx), Vec::<usize>::new());
+    assert_eq!(page(&view, cx), files.page(""));
+    click(cx, "arrow 1");
+    assert_eq!(names(&view, cx), ["sub", "deep", "z.txt", "a.txt"]);
+    let depths = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.depths.clone());
+    assert_eq!(depths(cx), [0, 1, 2, 0]);
+
+    // Reading the folder again keeps them open and finds new files.
+    fs::write(files.0.join("files/sub/deep/new.txt"), "").unwrap();
+    cx.simulate_keystrokes("f5");
+    cx.run_until_parked();
+    assert_eq!(
+        names(&view, cx),
+        ["sub", "deep", "new.txt", "z.txt", "a.txt"]
+    );
+    click(cx, "hidden");
+    assert_eq!(depths(cx).len(), 7);
+    click(cx, "hidden");
+
+    // Other views only show the folder itself.
+    cx.simulate_keystrokes("ctrl-2");
+    cx.run_until_parked();
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+    cx.simulate_keystrokes("ctrl-1");
+    cx.run_until_parked();
+    assert_eq!(names(&view, cx).len(), 5);
+    click(cx, "arrow 0");
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+}
+
+#[gpui::test]
+fn arrow_keys_walk_through_opened_folders(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page(""), cx);
+    cx.simulate_keystrokes("down right");
+    cx.run_until_parked();
+    assert_eq!(names(&view, cx), ["sub", "deep", "a.txt"]);
+    cx.simulate_keystrokes("right");
+    cx.run_until_parked();
+    assert_eq!(selected(&view, cx), [1]);
+    cx.simulate_keystrokes("left");
+    cx.run_until_parked();
+    assert_eq!(selected(&view, cx), [0]);
+    cx.simulate_keystrokes("left");
+    cx.run_until_parked();
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+}
+
+#[gpui::test]
+fn columns_move_and_show_facts(cx: &mut TestAppContext) {
+    use crate::settings::Column;
+    let files = Files::new();
+    image::RgbImage::new(4, 3)
+        .save(files.0.join("files/b.png"))
+        .unwrap();
+    let (view, cx) = open(&files, files.page(""), cx);
+    view.update(cx, |this, cx| {
+        this.move_column(Column::Name, Column::Size, cx)
+    });
+    cx.run_until_parked();
+    assert_eq!(
+        saved(&files).columns.shown,
+        [Column::Size, Column::Name, Column::Modified]
+    );
+    let left = |cx: &mut VisualTestContext, name| cx.debug_bounds(name).unwrap().left();
+    assert!(left(cx, "column Size") < left(cx, "column Name"));
+    // Right of the size is the name, so only the size changes.
+    let edge = cx.debug_bounds("edge Name").unwrap().center();
+    drag(cx, edge, point(edge.x + px(30.), edge.y));
+    assert_eq!(saved(&files).columns.width(Column::Size), 126.);
+    assert_eq!(saved(&files).columns.width(Column::Modified), 152.);
+
+    let all: Vec<_> = Column::available().collect();
+    view.update(cx, |this, cx| {
+        this.change_now(|settings| settings.columns.shown = all.clone(), cx);
+    });
+    cx.run_until_parked();
+    let fact = |path: &str, column: Column, cx: &mut VisualTestContext| {
+        let path = files.0.join("files").join(path);
+        view.read_with(cx, |this, _| {
+            let entry = this
+                .entries
+                .iter()
+                .find(|entry| entry.path == path)
+                .unwrap();
+            this.fact(entry, column)
+        })
+    };
+    assert_eq!(fact("b.png", Column::Dimensions, cx), "4 × 3");
+    assert_eq!(fact("b.png", Column::Extension, cx), "png");
+    assert_eq!(fact("sub", Column::Items, cx), "1");
+    assert_eq!(fact("a.txt", Column::Items, cx), "");
+}
+
+#[gpui::test]
+fn each_folder_keeps_its_view(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page(""), cx);
+    let shown = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.view);
+    cx.simulate_keystrokes("ctrl-3");
+    cx.run_until_parked();
+    assert_eq!(shown(cx), View::Grid);
+    view.update(cx, |this, cx| this.go(files.page("sub"), cx));
+    cx.run_until_parked();
+    assert_eq!(shown(cx), View::Details);
+    click(cx, "back");
+    assert_eq!(shown(cx), View::Grid);
+
+    view.update(cx, |this, cx| {
+        this.change_now(|settings| settings.view_per_folder = false, cx);
+    });
+    assert_eq!(shown(cx), View::Details);
+    cx.simulate_keystrokes("ctrl-2");
+    cx.run_until_parked();
+    assert_eq!(saved(&files).view, View::List);
+    click(cx, "forward");
+    assert_eq!(shown(cx), View::List);
+}
+
+#[gpui::test]
+fn sections_of_my_pc_can_be_hidden(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Computer, cx);
+    click(cx, "hide personal");
+    assert_eq!(saved(&files).computer.hidden, ["personal"]);
+    assert!(cx.debug_bounds("hide personal").is_none());
+    view.update(cx, |this, cx| {
+        for id in ["disks", "recent"] {
+            this.show_part(id, false, cx);
+        }
+    });
+    cx.run_until_parked();
+    click(cx, "button Show everything");
+    assert!(saved(&files).computer.hidden.is_empty());
 }

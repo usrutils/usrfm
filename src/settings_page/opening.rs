@@ -5,26 +5,45 @@
 
 use std::path::PathBuf;
 
-use gpui::{AnyElement, Context, SharedString, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, ClickEvent, Context, Div, Pixels, Point, SharedString, Stateful, Window, div,
+    prelude::*, px,
+};
 
 use super::fields::{Field, join_command, split_command, split_extensions};
 use crate::explorer::Explorer;
+use crate::menu::{Item, tidy};
 use crate::settings::StartPage;
 use crate::theme::Theme;
 use crate::widgets::{
-    action_button, button, keyboard, mono, setting_label, setting_row, settings_panel, wide_setting,
+    action_button, button, keyboard, mono, setting, setting_label, setting_row, settings_panel,
+    switch, wide_setting, window_glyph,
 };
 
+/// The program that is chosen for new file types.
+#[derive(Default)]
+pub(super) enum NewProgram {
+    #[default]
+    None,
+    Chosen(Vec<String>),
+    /// Typed into the command field.
+    Typed,
+}
+
 impl Explorer {
-    /// The program that is typed below the list, if it is complete.
-    fn new_program(&self) -> Option<(Vec<String>, Vec<String>)> {
+    /// What is filled in below the list, if it is complete.
+    fn new_rule(&self) -> Option<(Vec<String>, Vec<String>)> {
         let extensions = split_extensions(self.field_text(Field::Extensions));
-        let command = split_command(self.field_text(Field::Program));
+        let command = match &self.settings_view.new_program {
+            NewProgram::None => return None,
+            NewProgram::Chosen(command) => command.clone(),
+            NewProgram::Typed => split_command(self.field_text(Field::Program)),
+        };
         (!extensions.is_empty() && !command.is_empty()).then_some((extensions, command))
     }
 
     pub(super) fn add_program(&mut self, cx: &mut Context<Self>) {
-        let Some((extensions, command)) = self.new_program() else {
+        let Some((extensions, command)) = self.new_rule() else {
             return;
         };
         self.change(
@@ -35,8 +54,150 @@ impl Explorer {
             },
             cx,
         );
+        self.settings_view.new_program = NewProgram::None;
         self.clear_field(Field::Extensions, cx);
         self.clear_field(Field::Program, cx);
+    }
+
+    /// The name of an installed program, or the command itself.
+    fn program_name(&self, command: &[String]) -> String {
+        let app = self
+            .settings_view
+            .apps
+            .iter()
+            .find(|app| app.command == command);
+        app.map_or_else(|| join_command(command), |app| app.name.clone())
+    }
+
+    /// Uses a program for `extension`, or for the types that are being added.
+    fn choose_program(
+        &mut self,
+        extension: Option<&str>,
+        command: Vec<String>,
+        cx: &mut Context<Self>,
+    ) {
+        match extension {
+            Some(extension) => self.change(
+                |settings| {
+                    settings.open.programs.insert(extension.into(), command);
+                },
+                cx,
+            ),
+            None => self.settings_view.new_program = NewProgram::Chosen(command),
+        }
+        cx.notify();
+    }
+
+    fn show_programs(
+        &mut self,
+        extension: Option<String>,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = cx.weak_entity();
+        let mut items = Vec::new();
+        for app in &self.settings_view.apps {
+            let (this, extension, command) = (this.clone(), extension.clone(), app.command.clone());
+            items.push(Item::action(app.name.clone(), move |_, cx| {
+                this.update(cx, |this, cx| {
+                    this.choose_program(extension.as_deref(), command.clone(), cx);
+                })
+                .ok();
+            }));
+        }
+        let pick = {
+            let (this, extension) = (this.clone(), extension.clone());
+            move |_: &mut Window, cx: &mut App| {
+                let extension = extension.clone();
+                let set = move |this: &mut Self, file: PathBuf, cx: &mut Context<Self>| {
+                    let command = vec![file.to_string_lossy().into_owned()];
+                    this.choose_program(extension.as_deref(), command, cx);
+                };
+                this.update(cx, |this, cx| this.pick(false, "Use this program", set, cx))
+                    .ok();
+            }
+        };
+        let type_it = move |_: &mut Window, cx: &mut App| {
+            this.update(cx, |this, cx| {
+                // An existing rule is changed by adding its file type again.
+                if let Some(extension) = &extension {
+                    let command = this.settings.open.programs.get(extension).cloned();
+                    this.set_field(Field::Extensions, extension.clone(), cx);
+                    this.set_field(
+                        Field::Program,
+                        join_command(&command.unwrap_or_default()),
+                        cx,
+                    );
+                }
+                this.settings_view.new_program = NewProgram::Typed;
+                cx.notify();
+            })
+            .ok();
+        };
+        let mut all = vec![
+            Item::action("Choose a file…", pick),
+            Item::action("Type a command…", type_it),
+            Item::Separator,
+        ];
+        all.append(&mut items);
+        self.show_menu(tidy(all), at, window, cx);
+    }
+
+    /// The button that says which program is used and opens the list of programs.
+    fn program_button(
+        &self,
+        extension: Option<String>,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let command = match &extension {
+            Some(extension) => self.settings.open.programs.get(extension),
+            None => match &self.settings_view.new_program {
+                NewProgram::Chosen(command) => Some(command),
+                _ => None,
+            },
+        };
+        let is_typed =
+            extension.is_none() && matches!(self.settings_view.new_program, NewProgram::Typed);
+        let name = match command {
+            Some(command) => self.program_name(command),
+            None if is_typed => "Own command".into(),
+            None => "Choose a program".into(),
+        };
+        let id = format!("program {}", extension.as_deref().unwrap_or("new"));
+        let button = div()
+            .debug_selector(|| id.clone())
+            .id(SharedString::from(id))
+            .w_full()
+            .h(px(34.))
+            .px(px(12.))
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .rounded(px(8.))
+            .bg(theme.hover)
+            .cursor_pointer()
+            .hover(|button| button.bg(theme.track))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .when(command.is_none() && !is_typed, |name| {
+                        name.text_color(theme.muted)
+                    })
+                    .child(name),
+            )
+            .child(
+                window_glyph("M2.5 4.5L6 8L9.5 4.5", theme.muted)
+                    .size(px(10.))
+                    .flex_none(),
+            )
+            .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                this.show_programs(extension.clone(), event.position(), window, cx);
+            }));
+        keyboard(button, theme)
     }
 
     pub(super) fn opening_settings(
@@ -58,7 +219,7 @@ impl Explorer {
                 .into_any_element(),
             wide_setting(
                 "Terminal",
-                "The command for “Open in terminal”",
+                "For “Open in terminal”. Leave it empty and usrfm finds one itself.",
                 terminal,
                 narrow,
                 theme,
@@ -70,31 +231,18 @@ impl Explorer {
             setting_row()
                 .child(setting_label(
                     "Programs by file type",
-                    "All other files open in the default program of your system.",
+                    "Files open in the default program of your system. Here you choose another one \
+                     for certain types.",
                     theme.muted,
                 ))
                 .into_any_element(),
         ];
-        let columns = |extension: AnyElement, command: AnyElement| {
-            setting_row()
-                .min_h(px(50.))
-                .py(px(8.))
-                .gap(px(8.))
-                .child(
-                    div()
-                        .w(px(if narrow { 96. } else { 150. }))
-                        .flex_none()
-                        .child(extension),
-                )
-                .child(div().flex_1().min_w_0().child(command))
-        };
-        for (extension, command) in &self.settings.open.programs {
-            let text = |text: String| mono(text).truncate().text_size(px(12.));
+        let word = |text: &'static str| div().flex_none().text_color(theme.muted).child(text);
+        for extension in self.settings.open.programs.keys() {
             let remove = {
                 let extension = extension.clone();
                 button("Remove", theme)
                     .debug_selector(|| format!("remove {extension}"))
-                    .w(px(84.))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.change(
                             |settings| {
@@ -104,28 +252,55 @@ impl Explorer {
                         );
                     }))
             };
-            // In line with the text of the fields below.
-            let row = columns(
-                text(extension.clone()).pl(px(11.)).into_any_element(),
-                text(join_command(command)).pl(px(11.)).into_any_element(),
-            );
             programs.push(
-                row.id(SharedString::from(extension.clone()))
+                setting_row()
+                    .id(SharedString::from(extension.clone()))
+                    .gap(px(12.))
+                    .child(
+                        mono(format!(".{extension}"))
+                            .w(px(if narrow { 72. } else { 110. }))
+                            .flex_none()
+                            .truncate(),
+                    )
+                    .child(word("opens in"))
+                    .child(div().flex_1().min_w_0().child(self.program_button(
+                        Some(extension.clone()),
+                        theme,
+                        cx,
+                    )))
                     .child(keyboard(remove, theme))
                     .into_any_element(),
             );
         }
-        let ready = self.new_program().is_some();
-        let add = action_button("Add", false, ready, theme)
-            .w(px(84.))
-            .when(ready, |button| {
-                button.on_click(cx.listener(|this, _, _, cx| this.add_program(cx)))
-            });
-        let new = columns(
-            self.field(Field::Extensions, theme, cx).into_any_element(),
-            self.field(Field::Program, theme, cx).into_any_element(),
+        let ready = self.new_rule().is_some();
+        let add = action_button("Add", true, ready, theme).when(ready, |button| {
+            button.on_click(cx.listener(|this, _, _, cx| this.add_program(cx)))
+        });
+        let is_typed = matches!(self.settings_view.new_program, NewProgram::Typed);
+        // Reads as a sentence: open png, jpg files with GIMP.
+        programs.push(
+            setting_row()
+                .flex_wrap()
+                .gap(px(12.))
+                .child(word("Open"))
+                .child(self.field(Field::Extensions, theme, cx).w(px(if narrow {
+                    120.
+                } else {
+                    150.
+                })))
+                .child(word("files with"))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(170.))
+                        .child(self.program_button(None, theme, cx)),
+                )
+                .child(add)
+                .when(is_typed, |row| {
+                    row.child(self.field(Field::Program, theme, cx).w_full())
+                })
+                .into_any_element(),
         );
-        programs.push(new.child(add).into_any_element());
 
         vec![
             settings_panel(general, theme).into_any_element(),
@@ -186,6 +361,51 @@ impl Explorer {
                 );
             rows.push(row.into_any_element());
         }
-        vec![settings_panel(rows, theme).into_any_element()]
+        let parts = [
+            ("disks", "Disks", "Drives and how full they are"),
+            (
+                "personal",
+                "Your folders",
+                "Home, Desktop, Documents and so on",
+            ),
+            ("recent", "Recent", "Folders you opened last"),
+        ];
+        let mut computer = vec![
+            setting_row()
+                .child(setting_label(
+                    "On the My PC page",
+                    "You can also right-click that page.",
+                    theme.muted,
+                ))
+                .into_any_element(),
+        ];
+        for (id, name, note) in parts {
+            let shown = !self
+                .settings
+                .computer
+                .hidden
+                .iter()
+                .any(|known| known == id);
+            let toggle = switch(format!("my pc {id}"), shown, theme).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.change(
+                        |settings| {
+                            let hidden = &mut settings.computer.hidden;
+                            hidden.retain(|known| known != id);
+                            if shown {
+                                hidden.push(id.into());
+                            }
+                        },
+                        cx,
+                    );
+                },
+            ));
+            let row = setting(name, note, theme).child(keyboard(toggle, theme));
+            computer.push(row.into_any_element());
+        }
+        vec![
+            settings_panel(rows, theme).into_any_element(),
+            settings_panel(computer, theme).into_any_element(),
+        ]
     }
 }

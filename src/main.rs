@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod actions;
+mod apps;
 mod custom_menu;
 mod explorer;
 mod folder_size;
@@ -16,6 +17,8 @@ mod keymap_page;
 mod launch;
 mod listing;
 mod menu;
+mod motion;
+mod overrides;
 mod paths;
 mod places;
 mod settings;

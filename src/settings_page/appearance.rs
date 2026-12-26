@@ -10,7 +10,7 @@ use super::slider::Slider;
 use crate::explorer::Explorer;
 use crate::settings::{Appearance, ThemeChoice};
 use crate::theme::{Theme, color};
-use crate::widgets::{action_button, keyboard, setting_row, settings_panel, wide_setting};
+use crate::widgets::{action_button, keyboard, setting, setting_row, settings_panel, wide_setting};
 
 /// Equally light, with a contrast of at least 4 on the dark and on the light page.
 const ACCENTS: [(&str, &str); 7] = [
@@ -70,6 +70,18 @@ impl Explorer {
                 .into_any_element(),
             self.slider(Slider::FontSize, look.font_size, narrow, theme, cx)
                 .into_any_element(),
+            setting(
+                "Animations",
+                "Short movements when something changes",
+                theme,
+            )
+            .child(self.toggle(
+                "animations",
+                |settings| &mut settings.appearance.animations,
+                theme,
+                cx,
+            ))
+            .into_any_element(),
             setting_row()
                 .child(
                     div()

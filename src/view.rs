@@ -5,19 +5,22 @@
 
 use std::sync::{Arc, LazyLock};
 
-use gpui::{Div, FontWeight, Image, ImageFormat, SharedString, Stateful, img};
+use gpui::{AnimationExt, Div, FontWeight, Image, ImageFormat, SharedString, Stateful, img};
 
 use super::*;
 use crate::frame::{MAC_BUTTONS, window_buttons};
 use crate::icon::Icon;
+use crate::motion::spring;
 use crate::places::user_name;
 use crate::theme::MONO;
-use crate::widgets::{meter, mono, no_drag, window_glyph};
+use crate::widgets::{chevron, mono, no_drag, ring};
 
 pub(super) const SIDEBAR: f32 = 228.;
 /// Ids of the sidebar sections in the settings file.
 pub(super) const PERSONAL: &str = "personal";
 pub(super) const DISKS: &str = "disks";
+/// Only on the My PC page.
+pub(super) const RECENT: &str = "recent";
 const CRUMBS_SHOWN: usize = 5;
 
 static LOGO_ON_DARK: LazyLock<Arc<Image>> =
@@ -339,50 +342,57 @@ impl Explorer {
                 .collapsed
                 .iter()
                 .any(|known| known == id);
-            let mut section = div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .gap(px(1.))
-                .child(self.section_title(id, is_open, theme, cx));
-            if is_open && id == PERSONAL {
+            let mut items = Vec::new();
+            if id == PERSONAL {
                 for place in self.sorted_folders() {
                     let page = Page::Folder(place.path.clone());
                     let item = self.sidebar_item(place.name.into(), place.icon, page, theme, cx);
-                    section = section.child(self.movable(
-                        item,
-                        id,
-                        place.name.into(),
-                        &place.path,
-                        theme,
-                        cx,
-                    ));
+                    let item = self.movable(item, id, place.name.into(), &place.path, theme, cx);
+                    items.push(item.into_any_element());
                 }
-            } else if is_open {
+            } else {
                 for disk in self.sorted_disks() {
                     let page = Page::Folder(disk.path.clone());
                     let name = SharedString::from(disk.name.clone());
                     let item = self
                         .sidebar_item(name.clone(), disk_icon(disk), page, theme, cx)
-                        .h(px(52.))
-                        .child(
-                            mono(format!("{:.0}%", disk.fill() * 100.))
-                                .h(px(34.))
-                                .flex()
-                                .items_center()
-                                .text_size(px(12.)),
-                        )
+                        .items_center()
                         .child(
                             div()
-                                .absolute()
-                                .left(px(42.))
-                                .right(px(12.))
-                                .bottom(px(11.))
-                                .child(meter(disk.fill(), 20, 6., theme)),
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(px(8.))
+                                .text_size(px(12.))
+                                .child(mono(format!("{:.0}%", disk.fill() * 100.)))
+                                .child(ring(disk.fill(), 16., theme)),
                         );
-                    section = section.child(self.movable(item, id, name, &disk.path, theme, cx));
+                    let item = self.movable(item, id, name, &disk.path, theme, cx);
+                    items.push(item.into_any_element());
                 }
             }
+            let height = if is_open {
+                items.len() as f32 * 35.
+            } else {
+                0.
+            };
+            // Closed entries stay for the animation, but only as long as it needs them.
+            let list = div()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .gap(px(1.))
+                .overflow_hidden()
+                .children(items)
+                .with_spring(("entries", id.len()), spring(height), |list, height| {
+                    list.h(px(height.max(0.)))
+                });
+            let section = div()
+                .flex()
+                .flex_col()
+                .flex_none()
+                .child(self.section_title(id, is_open, theme, cx))
+                .child(list);
             sidebar = sidebar.child(section);
         }
         sidebar
@@ -397,11 +407,6 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
         let name = SharedString::from(section_name(id));
-        let arrow = if is_open {
-            "M2.5 4.5L6 8L9.5 4.5"
-        } else {
-            "M4.5 2.5L8 6L4.5 9.5"
-        };
         div()
             .id(id)
             .debug_selector(|| format!("section {id}"))
@@ -418,7 +423,7 @@ impl Explorer {
             .cursor_pointer()
             .hover(|title| title.text_color(theme.text))
             .child(div().truncate().child(name.clone()))
-            .child(window_glyph(arrow, theme.muted).size(px(10.)).flex_none())
+            .child(chevron("chevron", is_open, 10., theme.muted))
             .on_mouse_down(MouseButton::Right, self.section_menu(id, cx))
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(id, cx)))
             .on_drag(DraggedSection(id), move |_, at, _, cx| {
@@ -514,7 +519,7 @@ impl Explorer {
 }
 
 /// `items` with `item` at the place of `target`.
-fn moved<T: PartialEq>(mut items: Vec<T>, item: &T, target: &T) -> Vec<T> {
+pub(super) fn moved<T: PartialEq>(mut items: Vec<T>, item: &T, target: &T) -> Vec<T> {
     let place = |wanted: &T| items.iter().position(|known| known == wanted);
     if let (Some(from), Some(to)) = (place(item), place(target)) {
         let item = items.remove(from);
@@ -524,10 +529,10 @@ fn moved<T: PartialEq>(mut items: Vec<T>, item: &T, target: &T) -> Vec<T> {
 }
 
 pub(super) fn section_name(id: &str) -> String {
-    if id == DISKS {
-        "Disks".into()
-    } else {
-        user_name()
+    match id {
+        DISKS => "Disks".into(),
+        RECENT => "Recent".into(),
+        _ => user_name(),
     }
 }
 
@@ -539,9 +544,9 @@ struct DraggedPlace {
 }
 
 /// The name that follows the mouse.
-struct Dragged {
-    name: SharedString,
-    at: gpui::Point<Pixels>,
+pub(super) struct Dragged {
+    pub(super) name: SharedString,
+    pub(super) at: gpui::Point<Pixels>,
 }
 
 impl Render for Dragged {
