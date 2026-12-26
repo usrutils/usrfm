@@ -30,6 +30,7 @@ mod path_dialog;
 mod paths;
 mod places;
 mod preview;
+mod properties;
 mod report;
 mod root;
 mod settings;

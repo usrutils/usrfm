@@ -918,6 +918,8 @@ impl Explorer {
 mod computer;
 #[path = "explorer_menu.rs"]
 mod explorer_menu;
+#[path = "explorer_properties.rs"]
+mod explorer_properties;
 #[path = "file_actions.rs"]
 mod file_actions;
 #[path = "files.rs"]
@@ -987,6 +989,7 @@ impl Render for Explorer {
                 .on_action(cx.listener(Self::open_terminal))
                 .on_action(cx.listener(Self::copy_path))
                 .on_action(cx.listener(Self::copy_relative_path))
+                .on_action(cx.listener(Self::show_properties))
                 .on_action(cx.listener(Self::show_menu_by_key))
                 .on_action(cx.listener(|this, _: &SendWormhole, window, cx| {
                     this.send_files(this.selected_paths(), window, cx);

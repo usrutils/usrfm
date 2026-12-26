@@ -126,6 +126,7 @@ impl Explorer {
                 key(BuiltIn::Rename, "rename"),
                 key(BuiltIn::Trash, "trash"),
                 key(BuiltIn::NewFolder, "new-folder"),
+                key(BuiltIn::Properties, "properties"),
             ]
             .into_iter()
             .flatten()
@@ -211,6 +212,7 @@ impl Explorer {
             BuiltIn::TogglePreviewPane => {
                 self.toggle_preview_pane(&TogglePreviewPane, window, cx);
             }
+            BuiltIn::Properties => self.open_properties(paths, dir, cx),
             BuiltIn::Separator => {}
             action => self.run_file_action(action, paths, dir, window, cx),
         }

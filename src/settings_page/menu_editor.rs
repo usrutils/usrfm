@@ -259,6 +259,11 @@ fn about(action: BuiltIn) -> (&'static str, Option<Icon>, &'static str) {
             Some(Icon::Downloads),
             "Receives files from another device.",
         ),
+        BuiltIn::Properties => (
+            "Properties",
+            Some(Icon::Info),
+            "Opens a window with everything about the selection or the open folder.",
+        ),
         BuiltIn::Separator => ("Separator", None, "A line between two groups."),
     }
 }

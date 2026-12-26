@@ -277,6 +277,18 @@ icon = "refresh"
 show_for = "empty"
 "#,
     ),
+    (
+        "85-separator.toml",
+        "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
+    ),
+    (
+        "90-properties.toml",
+        r#"# Opens a window with everything about the selection, or about the open folder.
+name = "Properties"
+action = "properties"
+icon = "info"
+"#,
+    ),
 ];
 
 /// Changes when there are new standard entries. The number is kept in the menu folder, so
@@ -287,7 +299,7 @@ const VERSION_FILE: &str = ".version";
 const NEW_ENTRIES: &[(u32, &[&str])] = &[(
     2,
     &[
-        "05", "07", "12", "25", "32", "34", "36", "38", "62", "64", "66", "77",
+        "05", "07", "12", "25", "32", "34", "36", "38", "62", "64", "66", "77", "85", "90",
     ],
 )];
 
@@ -338,6 +350,7 @@ built_ins! {
     NewDocument => "new-document",
     NewSpreadsheet => "new-spreadsheet",
     NewPresentation => "new-presentation",
+    Properties => "properties",
     Separator => "separator",
 }
 

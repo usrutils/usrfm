@@ -115,6 +115,8 @@ fn standard_menu_fits_the_selection() {
             "--",
             "Rename",
             "Move to trash",
+            "--",
+            "Properties",
         ]
     );
     assert_eq!(files.shown(&nodes, &["sub"])[2], "Open in new window");
@@ -142,6 +144,8 @@ fn standard_menu_fits_the_selection() {
             "Show hidden files *",
             "Preview pane",
             "Refresh",
+            "--",
+            "Properties",
         ]
     );
 }
@@ -192,7 +196,9 @@ fn older_folders_get_the_new_entries_once() {
             "Copy",
             "--",
             "Rename",
-            "Move to trash"
+            "Move to trash",
+            "--",
+            "Properties"
         ]
     );
     assert!(dir.join("05-New/10-folder.toml").is_file());
@@ -207,7 +213,9 @@ fn older_folders_get_the_new_entries_once() {
             "Mine too",
             "--",
             "Rename",
-            "Move to trash"
+            "Move to trash",
+            "--",
+            "Properties"
         ]
     );
     assert!(!dir.join("05-New").exists());

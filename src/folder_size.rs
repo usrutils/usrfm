@@ -50,7 +50,7 @@ pub fn folder_size(dir: &Path, cancelled: &AtomicBool) -> Option<u64> {
 
 #[cfg(unix)]
 #[derive(Default)]
-struct Seen {
+pub struct Seen {
     device: u64,
     /// Files with more than one name.
     files: std::collections::HashSet<u64>,
@@ -58,12 +58,12 @@ struct Seen {
 
 #[cfg(unix)]
 impl Seen {
-    fn start(&mut self, root: &Metadata) {
+    pub fn start(&mut self, root: &Metadata) {
         self.device = std::os::unix::fs::MetadataExt::dev(root);
     }
 
     /// False for other file systems and for another name of a counted file.
-    fn is_new(&mut self, data: &Metadata) -> bool {
+    pub fn is_new(&mut self, data: &Metadata) -> bool {
         use std::os::unix::fs::MetadataExt;
         data.dev() == self.device
             && (!data.is_file() || data.nlink() < 2 || self.files.insert(data.ino()))
@@ -72,13 +72,13 @@ impl Seen {
 
 #[cfg(not(unix))]
 #[derive(Default)]
-struct Seen;
+pub struct Seen;
 
 #[cfg(not(unix))]
 impl Seen {
-    fn start(&mut self, _: &Metadata) {}
+    pub fn start(&mut self, _: &Metadata) {}
 
-    fn is_new(&mut self, _: &Metadata) -> bool {
+    pub fn is_new(&mut self, _: &Metadata) -> bool {
         true
     }
 }

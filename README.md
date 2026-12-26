@@ -33,6 +33,7 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **Address bar:** click it to type or paste a path, or copy the path with its button
 - **Sidebar:** sections collapse, and sections and entries can be dragged into another order or hidden
 - **Right-click menu:** open in a terminal or as root (Linux), copy absolute or relative paths, and your own entries
+- **Properties:** permissions, file signature, checksums, image and text facts, and the disk, with export as JSON
 - **Magic Wormhole:** send files to another device with a code or QR code, and receive them
 - **Icons:** 16 icon packs, or your own as SVG files, `pack.toml`, Iconify JSON or a Linux icon theme. [docs/icon-packs.md](docs/icon-packs.md) describes the formats
 - **File types:** "Image", "PNG image" or "PNG file", and your own names for other extensions
@@ -57,6 +58,7 @@ These are the most important ones. The keymap page lists all of them, records ne
 | <kbd>Ctrl</kbd>+<kbd>F</kbd> | Search |
 | <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>4</kbd> | Details, list, grid, gallery |
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Show or hide hidden files |
+| <kbd>Alt</kbd>+<kbd>Enter</kbd> | Properties |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
 
 ## Right-click menu
