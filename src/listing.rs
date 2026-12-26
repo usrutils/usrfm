@@ -6,6 +6,7 @@
 use std::cmp::Ordering;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 use std::{fs, io};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +15,10 @@ pub struct Entry {
     pub path: PathBuf,
     /// True for folders and for links that point to a folder.
     pub is_dir: bool,
+    pub is_hidden: bool,
+    /// None for folders and for files that cannot be read.
+    pub size: Option<u64>,
+    pub modified: Option<SystemTime>,
 }
 
 /// Reads a folder, folders first, then by name without regard to case.
@@ -22,14 +27,35 @@ pub fn read(dir: &Path) -> io::Result<Vec<Entry>> {
     for item in fs::read_dir(dir)? {
         let item = item?;
         let path = item.path();
+        // Follows links. A broken link is still listed, with what the link itself says.
+        let meta = fs::metadata(&path).or_else(|_| item.metadata()).ok();
+        let is_dir = meta.as_ref().is_some_and(fs::Metadata::is_dir);
         entries.push(Entry {
             name: item.file_name(),
-            is_dir: path.is_dir(),
+            is_dir,
+            is_hidden: is_hidden(&item),
+            size: meta.as_ref().filter(|_| !is_dir).map(fs::Metadata::len),
+            modified: meta.and_then(|meta| meta.modified().ok()),
             path,
         });
     }
     entries.sort_by(compare);
     Ok(entries)
+}
+
+fn is_hidden(item: &fs::DirEntry) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const HIDDEN: u32 = 2;
+        if item
+            .metadata()
+            .is_ok_and(|meta| meta.file_attributes() & HIDDEN != 0)
+        {
+            return true;
+        }
+    }
+    item.file_name().as_encoded_bytes().starts_with(b".")
 }
 
 fn compare(a: &Entry, b: &Entry) -> Ordering {
@@ -49,6 +75,9 @@ mod tests {
             name: name.into(),
             path: name.into(),
             is_dir,
+            is_hidden: false,
+            size: None,
+            modified: None,
         }
     }
 
@@ -69,12 +98,14 @@ mod tests {
     fn reads_a_real_folder() {
         let dir = std::env::temp_dir().join(format!("usrfm-test-{}", std::process::id()));
         fs::create_dir_all(dir.join("sub")).unwrap();
-        fs::write(dir.join("file"), "").unwrap();
+        fs::write(dir.join(".file"), "abc").unwrap();
         let entries = read(&dir).unwrap();
         fs::remove_dir_all(&dir).unwrap();
         assert_eq!(entries.len(), 2);
         assert!(entries[0].is_dir && entries[0].name == "sub");
-        assert!(!entries[1].is_dir && entries[1].name == "file");
+        assert!(!entries[1].is_dir && entries[1].name == ".file");
+        assert!(!entries[0].is_hidden && entries[1].is_hidden);
+        assert_eq!((entries[0].size, entries[1].size), (None, Some(3)));
     }
 
     #[test]

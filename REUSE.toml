@@ -18,7 +18,111 @@ SPDX-License-Identifier = "EUPL-1.2"
 # Brand assets are not open source: all rights reserved, see
 # LICENSES/LicenseRef-usrfm-Brand.txt.
 [[annotations]]
-path = ["assets/**"]
+path = ["assets/logo/**"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Arne K."
 SPDX-License-Identifier = "LicenseRef-usrfm-Brand"
+
+[[annotations]]
+path = ["assets/icons/names.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Arne K."
+SPDX-License-Identifier = "EUPL-1.2"
+
+# Icon packs: selected icons, repacked by tools/bundle-icons.py.
+
+[[annotations]]
+path = ["assets/icons/ph.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Phosphor Icons"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/tabler.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020-2026 Paweł Kuna"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/lucide.json"]
+precedence = "override"
+SPDX-FileCopyrightText = ["2026 Lucide Icons and Contributors", "2013-present Cole Bemis"]
+SPDX-License-Identifier = "ISC AND MIT"
+
+[[annotations]]
+path = ["assets/icons/hugeicons.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2025 Hugeicons"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/iconaut.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Iconaut"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/iconmind.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 IconMind contributors"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/fluent.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2020 Microsoft Corporation"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/mingcute.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "MingCute Design"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["assets/icons/ri.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "Remix Design"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["assets/icons/boxicons.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Boxicons"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/majesticons.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2021 Gerrit Halfmann"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/icon-park-twotone.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2019-present Bytedance Inc."
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["assets/icons/proicons.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2025 ProCode"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/material-symbols-light.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "Google"
+SPDX-License-Identifier = "Apache-2.0"
+
+[[annotations]]
+path = ["assets/icons/qlementine-icons.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2023 Olivier Cléro"
+SPDX-License-Identifier = "MIT"
+
+[[annotations]]
+path = ["assets/icons/pixelarticons.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "2019 Gerrit Halfmann"
+SPDX-License-Identifier = "MIT"

@@ -1,0 +1,144 @@
+{
+ "archive": [
+  "file-zip",
+  "file-archive",
+  "folder-zip",
+  "zip",
+  "archive",
+  "box"
+ ],
+ "back": [
+  "arrow-left",
+  "left",
+  "arrow-back"
+ ],
+ "check": [
+  "check",
+  "tick",
+  "checkmark",
+  "done",
+  "check-tick"
+ ],
+ "chevron": [
+  "caret-right",
+  "chevron-right",
+  "right",
+  "arrow-right-s",
+  "chevron-forward"
+ ],
+ "code": [
+  "file-code",
+  "document-code",
+  "code-file",
+  "code"
+ ],
+ "computer": [
+  "computer",
+  "laptop",
+  "device-laptop",
+  "monitor",
+  "desktop"
+ ],
+ "desktop": [
+  "desktop",
+  "monitor",
+  "device-desktop",
+  "computer"
+ ],
+ "disk": [
+  "hard-drive",
+  "hard-drives",
+  "hdd",
+  "drive",
+  "storage",
+  "server"
+ ],
+ "documents": [
+  "file-text",
+  "document-text",
+  "file-detail",
+  "document",
+  "docs",
+  "file"
+ ],
+ "downloads": [
+  "download",
+  "arrow-download",
+  "download-simple"
+ ],
+ "file": [
+  "file",
+  "document"
+ ],
+ "folder": [
+  "folder"
+ ],
+ "forward": [
+  "arrow-right",
+  "right",
+  "arrow-forward"
+ ],
+ "hidden": [
+  "eye-slash",
+  "eye-off",
+  "eye-closed",
+  "eye-close",
+  "visibility-off",
+  "hide"
+ ],
+ "home": [
+  "house",
+  "home"
+ ],
+ "music": [
+  "music-notes",
+  "music",
+  "music-note"
+ ],
+ "pictures": [
+  "image",
+  "photo",
+  "picture"
+ ],
+ "refresh": [
+  "arrow-clockwise",
+  "refresh",
+  "refresh-cw",
+  "arrow-sync",
+  "reload"
+ ],
+ "settings": [
+  "gear-six",
+  "settings",
+  "cog",
+  "gear",
+  "setting"
+ ],
+ "text": [
+  "file-text",
+  "document-text",
+  "file-detail",
+  "document",
+  "docs",
+  "file"
+ ],
+ "up": [
+  "arrow-up",
+  "up",
+  "arrow-upward"
+ ],
+ "usb": [
+  "usb"
+ ],
+ "videos": [
+  "film-strip",
+  "film",
+  "video",
+  "movie"
+ ],
+ "visible": [
+  "eye",
+  "visibility",
+  "show"
+ ]
+}
