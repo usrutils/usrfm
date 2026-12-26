@@ -157,6 +157,17 @@ impl Operations {
         Some(clip.paths.clone())
     }
 
+    /// Takes back a cut that was not pasted yet. False when there is none.
+    fn undo_cut(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.cut_files().is_none() {
+            return false;
+        }
+        // After something else was copied, only the marks on the files are left.
+        let was_waiting = self.clipped(cx).is_some_and(|clipped| clipped.cut);
+        self.end_cut(cx);
+        was_waiting
+    }
+
     /// Cut files can be pasted once.
     pub fn end_cut(&mut self, cx: &mut Context<Self>) {
         let is_ours = self.clipped(cx).is_some_and(|clipped| clipped.cut);
@@ -205,6 +216,9 @@ impl Operations {
 
     /// Takes back the last step. The error is for the user.
     pub fn undo(&mut self, window: WindowId, cx: &mut Context<Self>) -> Result<(), String> {
+        if self.undo_cut(cx) {
+            return Ok(());
+        }
         let Some(step) = self.history.pop_back() else {
             return Err("There is nothing to undo".into());
         };

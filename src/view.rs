@@ -13,7 +13,7 @@ use crate::frame::{MAC_BUTTONS, window_buttons};
 use crate::icon::Icon;
 use crate::motion::spring;
 use crate::places::user_name;
-use crate::settings::HomeName;
+use crate::settings::{HomeName, Logo};
 use crate::theme::MONO;
 use crate::widgets::{chevron, mono, no_drag, ring, tip};
 
@@ -23,6 +23,11 @@ pub(super) const PERSONAL: &str = "personal";
 pub(super) const DISKS: &str = "disks";
 /// Only on the My PC page.
 pub(super) const RECENT: &str = "recent";
+pub(super) const FILES: &str = "files";
+pub(super) const PINNED: &str = "pinned";
+pub(super) const OVERVIEW: &str = "overview";
+/// What the My PC page can show, in this order.
+pub(super) const PARTS: [&str; 6] = [OVERVIEW, DISKS, PERSONAL, PINNED, RECENT, FILES];
 const CRUMBS_SHOWN: usize = 5;
 /// The sidebar and all buttons in the title bar.
 const BESIDE_CRUMBS: f32 = 690.;
@@ -31,6 +36,10 @@ static LOGO_ON_DARK: LazyLock<Arc<Image>> =
     LazyLock::new(|| svg_image(include_bytes!("../assets/logo/usrfm-lockup-on-dark.svg")));
 static LOGO_ON_LIGHT: LazyLock<Arc<Image>> =
     LazyLock::new(|| svg_image(include_bytes!("../assets/logo/usrfm-lockup-on-light.svg")));
+
+const LOGO_WIDTH: f32 = 96.2;
+/// Ends between the u and the s.
+const SHORT_LOGO_WIDTH: f32 = 35.;
 
 /// The logo in colors that fit the theme.
 pub fn usrfm_logo(theme: Theme) -> &'static Arc<Image> {
@@ -91,6 +100,11 @@ impl Explorer {
         let hidden = self.settings.show_hidden;
         let eye = if hidden { Icon::Visible } else { Icon::Hidden };
         let logo = usrfm_logo(theme);
+        let shown = match self.settings.appearance.logo {
+            Logo::Full => LOGO_WIDTH,
+            Logo::Short => SHORT_LOGO_WIDTH,
+            Logo::None => 0.,
+        };
         div()
             .id("title bar")
             .h(px(52.))
@@ -113,10 +127,26 @@ impl Explorer {
                     .w(px(SIDEBAR))
                     .flex_none()
                     .pl(px(20. + MAC_BUTTONS))
-                    // The file cursor in the logo is taller than the letters.
-                    .when(self.settings.appearance.logo, |corner| {
-                        corner.child(img(Arc::clone(logo)).h(px(26.)).w(px(96.2)))
-                    }),
+                    .child(
+                        // The logo starts with the short one, so cutting it off is enough.
+                        div()
+                            .h(px(26.))
+                            .overflow_hidden()
+                            // The file cursor in the logo is taller than the letters.
+                            .child(
+                                img(Arc::clone(logo))
+                                    .h(px(26.))
+                                    .w(px(LOGO_WIDTH))
+                                    .flex_none(),
+                            )
+                            .with_spring("logo", spring(shown), |corner, width| {
+                                let width = width.clamp(0., LOGO_WIDTH);
+                                // Fades only on the way between the short one and none.
+                                corner
+                                    .w(px(width))
+                                    .opacity((width / SHORT_LOGO_WIDTH).min(1.))
+                            }),
+                    ),
             )
             .child(
                 self.tool("back", Icon::Back, !self.back.is_empty(), theme)
@@ -573,7 +603,10 @@ pub(super) fn moved<T: PartialEq>(mut items: Vec<T>, item: &T, target: &T) -> Ve
 pub(super) fn section_name(id: &str) -> String {
     match id {
         DISKS => "Disks".into(),
-        RECENT => "Recent".into(),
+        RECENT => "Recent folders".into(),
+        FILES => "Recent files".into(),
+        PINNED => "Pinned".into(),
+        OVERVIEW => "Clock and system".into(),
         _ => user_name(),
     }
 }

@@ -9,7 +9,7 @@ mod iconify;
 mod linux;
 
 use std::cell::OnceCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -171,6 +171,8 @@ pub struct IconSet {
     pub thickness: Option<f32>,
     pub fill: Option<f32>,
     pub info: Info,
+    /// Why some of the chosen single icons are not used.
+    pub single_problems: Vec<String>,
     /// Why the chosen pack is not used at all. Smaller problems are in `info`.
     pub error: Option<String>,
 }
@@ -238,7 +240,44 @@ impl IconSet {
                 drawing.or_insert_with(|| Drawing::bundled(svg));
             }
         }
+        set.replace_single(packs, &settings.single, &settings.style);
         set
+    }
+
+    fn replace_single(&mut self, packs: &[Pack], single: &BTreeMap<String, String>, style: &str) {
+        let by_name = |name: &str| Icon::ALL.iter().find(|icon| icon.name() == name).copied();
+        // Every name means the icon as the pack has it, so two icons can change places.
+        let before = self.drawings.clone();
+        for (name, source) in single {
+            let Some(icon) = by_name(name) else {
+                let problem = format!("There is no icon called “{name}”.");
+                self.single_problems.push(problem);
+                continue;
+            };
+            let drawing = if is_picture(source) {
+                custom::read_icon(Path::new(source)).and_then(|svg| {
+                    let drawing = self.adjust.drawing(&svg);
+                    drawing.ok_or_else(|| "it cannot be drawn".into())
+                })
+            } else if let Some((pack, other)) = source.split_once(':') {
+                let pack = packs.iter().find(|known| known.id == pack);
+                let svg = pack.and_then(|pack| pack.style(style).icons.get(other));
+                svg.map(|svg| Drawing::bundled(&self.adjust.apply(svg)))
+                    .ok_or_else(|| "no pack has it".into())
+            } else {
+                let drawing = by_name(source).and_then(|other| before.get(&other));
+                drawing.cloned().ok_or_else(|| "it does not exist".into())
+            };
+            match drawing {
+                Ok(drawing) => {
+                    self.drawings.insert(icon, drawing);
+                }
+                Err(error) => {
+                    let problem = format!("Cannot use “{source}” as {name}: {error}");
+                    self.single_problems.push(problem);
+                }
+            }
+        }
     }
 
     fn empty<'a>(settings: &IconSettings, svgs: impl Iterator<Item = &'a str> + Clone) -> Self {
@@ -255,6 +294,7 @@ impl IconSet {
             thickness: svgs.clone().find_map(thickness),
             fill: svgs.filter_map(fill).reduce(f32::max),
             info: Info::default(),
+            single_problems: Vec::new(),
             error: None,
         }
     }
@@ -378,6 +418,11 @@ impl IconSet {
             .filter(|(at, c)| *at > 0 && *c == '.')
             .find_map(|(at, _)| self.extensions.get(&name[at + 1..]))
     }
+}
+
+pub fn is_picture(source: &str) -> bool {
+    let extension = Path::new(source).extension();
+    extension.is_some_and(|end| end.eq_ignore_ascii_case("svg") || end.eq_ignore_ascii_case("png"))
 }
 
 /// Width of the drawing area. Thickness is stored for a 24 px icon.

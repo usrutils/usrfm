@@ -13,6 +13,7 @@ pub mod menu_editor;
 mod opening;
 mod sidebar;
 mod sidebar_editor;
+mod single_icons;
 mod slider;
 mod types;
 
@@ -33,7 +34,7 @@ use crate::icon::{Icon, IconSet, installed_themes};
 use crate::keymap_page::{Changed, KeymapPage};
 use crate::motion::fade_in;
 use crate::path_dialog::Wanted;
-use crate::settings::{Settings, Unit, Units, View as FolderView};
+use crate::settings::{Column, Settings, Unit, Units, View as FolderView};
 use crate::theme::Theme;
 use crate::widgets::{
     action_button, button, code_block, keyboard, mono, segment, segments, setting, setting_label,
@@ -93,6 +94,8 @@ pub struct View {
     fields: [TextField; Field::ALL.len()],
     /// Icon themes of the desktop, by name.
     icon_themes: Vec<(String, PathBuf)>,
+    /// The icon that gets another drawing.
+    single_icon: Option<crate::icon::Icon>,
     /// Installed programs, by name.
     apps: Vec<Program>,
     /// The program for the file types that are being added.
@@ -139,6 +142,7 @@ impl View {
             pack_button: Rc::default(),
             fields: Field::ALL.map(|field| TextField::new(field, settings, cx)),
             icon_themes: Vec::new(),
+            single_icon: None,
             apps: Vec::new(),
             new_program: NewProgram::default(),
             keymap,
@@ -602,6 +606,25 @@ impl Explorer {
             )
             .into_any_element(),
         ];
+        let order = self.choice(
+            &[
+                ("Name", Column::Name),
+                ("Type", Column::Kind),
+                ("Size", Column::Size),
+                ("Modified", Column::Modified),
+            ],
+            self.settings.columns.sort,
+            |settings, column| settings.columns.sort = column,
+            theme,
+            cx,
+        );
+        let direction = self.choice(
+            &[("Ascending", false), ("Descending", true)],
+            self.settings.columns.descending,
+            |settings, descending| settings.columns.descending = descending,
+            theme,
+            cx,
+        );
         let rows = vec![
             wide_setting("View", "How folders are shown", views, narrow, theme).into_any_element(),
             setting(
@@ -611,7 +634,18 @@ impl Explorer {
             )
             .child(self.toggle("folder views", |s| &mut s.view_per_folder, theme, cx))
             .into_any_element(),
-            setting("Chosen views", "Lets every folder use the view above again", theme)
+            wide_setting("Sort by", "How folders are sorted", order, narrow, theme)
+                .into_any_element(),
+            wide_setting("Direction", "Descending starts with the largest", direction, narrow, theme)
+                .into_any_element(),
+            setting(
+                "Remember the order of each folder",
+                "Sorting by a column only changes the open folder. Off: it changes every folder.",
+                theme,
+            )
+            .child(self.toggle("folder orders", |s| &mut s.sort_per_folder, theme, cx))
+            .into_any_element(),
+            setting("Chosen views and orders", "Lets every folder use the ones above again", theme)
                 .child(
                     action_button("Forget them", false, true, theme)
                         .on_click(cx.listener(|this, _, _, cx| this.forget_views(cx))),
@@ -629,7 +663,7 @@ impl Explorer {
             .child(self.toggle("folder sizes", |s| &mut s.folder_sizes, theme, cx))
             .into_any_element(),
             setting(
-                "Remember recent folders",
+                "Remember recent folders and files",
                 "Shown on the My PC page. Clear removes them right away.",
                 theme,
             )

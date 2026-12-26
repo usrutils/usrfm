@@ -6,7 +6,7 @@
 use gpui::{App, DismissEvent, MouseDownEvent, Point};
 
 use super::files::{column_name, view_name};
-use super::view::{DISKS, PERSONAL, RECENT, section_name};
+use super::view::{PARTS, section_name};
 use super::*;
 use crate::custom_menu::{self, BuiltIn, Node};
 use crate::icon::Icon;
@@ -413,22 +413,22 @@ impl Explorer {
 
     fn sort_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let this = cx.entity();
-        let sorted = &self.settings.columns;
+        let (sorted, is_descending) = self.order;
         let columns = Column::available();
         let mut items: Vec<Item> = columns
             .map(|column| {
                 let sort = with(&this, move |this, _, cx| {
-                    this.change_now(|settings| settings.columns.sort = column, cx);
+                    this.set_order((column, this.order.1), cx);
                 });
-                Item::action(column_name(column), sort).checked(sorted.sort == column)
+                Item::action(column_name(column), sort).checked(sorted == column)
             })
             .collect();
         items.push(Item::Separator);
         for (name, descending) in [("Ascending", false), ("Descending", true)] {
             let order = with(&this, move |this, _, cx| {
-                this.change_now(|settings| settings.columns.descending = descending, cx);
+                this.set_order((this.order.0, descending), cx);
             });
-            items.push(Item::action(name, order).checked(sorted.descending == descending));
+            items.push(Item::action(name, order).checked(is_descending == descending));
         }
         items
     }
@@ -521,7 +521,7 @@ impl Explorer {
     ) {
         let this = cx.entity();
         let mut items = vec![Item::label("Show on this page")];
-        for id in [DISKS, PERSONAL, RECENT] {
+        for id in PARTS {
             let shown = !self.is_hidden_here(id);
             let toggle = with(&this, move |this, _, cx| this.show_part(id, !shown, cx));
             items.push(Item::action(section_name(id), toggle).checked(shown));

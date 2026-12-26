@@ -84,6 +84,8 @@ pub struct Explorer {
     /// How the open folder is shown.
     view: View,
     overrides: Option<Overrides>,
+    /// How the open folder is sorted: the column, and whether it is descending.
+    order: (settings::Column, bool),
     /// Indexes into `shown`.
     selected: BTreeSet<usize>,
     /// Where the keyboard is, and where a selection with Shift starts.
@@ -130,6 +132,8 @@ pub struct Explorer {
     previews: Previews,
     work: Work,
     watch: watch::Watch,
+    overview: overview::Overview,
+    recent_files: Vec<PathBuf>,
     archive: Option<(Entity<ArchivePanel>, Subscription)>,
     /// The path was just copied.
     copied: bool,
@@ -198,6 +202,7 @@ impl Explorer {
             owners: owners(),
             view: settings.view,
             overrides: None,
+            order: Default::default(),
             selected: BTreeSet::new(),
             cursor: None,
             anchor: 0,
@@ -232,6 +237,8 @@ impl Explorer {
             previews: Previews::new(cx),
             work: Work::new(window, cx),
             watch: Default::default(),
+            overview: Default::default(),
+            recent_files: Vec::new(),
             archive: None,
             copied: false,
             recent: Vec::new(),
@@ -326,6 +333,8 @@ impl Explorer {
         self.error = None;
         self.menu_open = false;
         self.choose_view(cx);
+        self.choose_order(cx);
+        self.follow_system(cx);
         self.scroll.scroll_to_item(0, ScrollStrategy::Top);
         self.read_folder(cx);
         cx.notify();
@@ -487,6 +496,14 @@ impl Explorer {
                 }
             }
             _ => cx.open_with_system(path),
+        }
+        if self.settings.recent
+            && let Some(state) = self.state()
+        {
+            if let Err(error) = state.add_recent_file(path) {
+                eprintln!("usrfm: cannot save a recent file: {error}");
+            }
+            self.load_recent();
         }
     }
 
@@ -725,7 +742,7 @@ impl Explorer {
                 }
             }
             this.update(cx, |this, cx| {
-                if this.settings.columns.sort == settings::Column::Size {
+                if this.order.0 == settings::Column::Size {
                     this.filter();
                     cx.notify();
                 }
@@ -787,17 +804,20 @@ impl Explorer {
     /// Every folder looks like the settings say again.
     pub fn forget_views(&mut self, cx: &mut Context<Self>) {
         if let Some(Err(error)) = self.overrides().map(Overrides::clear) {
-            self.report(format!("Cannot forget the views: {error}"), cx);
+            self.report(format!("Cannot forget the views and orders: {error}"), cx);
         }
         self.choose_view(cx);
+        self.choose_order(cx);
     }
 
     fn load_recent(&mut self) {
-        self.recent = Vec::new();
+        (self.recent, self.recent_files) = Default::default();
         if self.settings.recent
             && let Some(state) = self.state()
         {
+            let files = state.recent_files(RECENT_SHOWN).unwrap_or_default();
             self.recent = state.recent(RECENT_SHOWN).unwrap_or_default();
+            self.recent_files = files;
         }
     }
 
@@ -871,11 +891,15 @@ impl Explorer {
             crate::kinds::choose(self.settings.types.clone());
             self.filter();
         }
-        if old.show_hidden != self.settings.show_hidden
-            || (old.columns.sort, old.columns.descending)
-                != (self.settings.columns.sort, self.settings.columns.descending)
-        {
+        if old.show_hidden != self.settings.show_hidden {
             self.filter();
+        }
+        let order = |all: &Settings| {
+            let columns = &all.columns;
+            (columns.sort, columns.descending, all.sort_per_folder)
+        };
+        if order(&old) != order(&self.settings) {
+            self.choose_order(cx);
         }
         if old.folder_sizes != self.settings.folder_sizes
             || old.show_hidden != self.settings.show_hidden
@@ -887,6 +911,9 @@ impl Explorer {
         }
         if (old.view, old.view_per_folder) != (self.settings.view, self.settings.view_per_folder) {
             self.choose_view(cx);
+        }
+        if old.computer != self.settings.computer {
+            self.follow_system(cx);
         }
         if old.recent != self.settings.recent {
             self.load_recent();
@@ -952,6 +979,8 @@ mod file_actions;
 mod files;
 #[path = "operations_view.rs"]
 mod operations_view;
+#[path = "overview.rs"]
+mod overview;
 #[path = "own_sidebar.rs"]
 pub mod own_sidebar;
 #[path = "preview_view.rs"]

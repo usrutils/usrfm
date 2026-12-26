@@ -23,7 +23,7 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 
 ## What works
 
-- **My PC:** a card for each disk with its percentage, your own folders and recently opened ones. Each part can be hidden
+- **My PC:** the time, processor and memory use, a card for each disk with its percentage, your own and pinned folders, and the folders and files you opened last. Each part can be hidden
 - **Views:** details, list, grid and gallery, with thumbnails for images and SVG files. Folders open in place with the arrow in front of them. There are 12 columns to show, move and resize, and usrfm can add up folder sizes. Every folder remembers its view
 - **Previews:** <kbd>Space</kbd> shows the selected file in large, and a pane beside the files can stay open. Works for images, text, code with colors, Markdown and folders
 - **File operations:** copy, cut, paste, drag, rename, trash and undo. usrfm asks before it replaces a file and checks files moved to another disk before it removes the originals
@@ -38,7 +38,7 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **Right-click menu:** open in a terminal or as root (Linux), copy absolute or relative paths, and your own entries
 - **Properties:** permissions, file signature, checksums, image and text facts, and the disk, with export as JSON
 - **Magic Wormhole:** send files to another device with a code or QR code, and receive them
-- **Icons:** 16 icon packs, or your own as SVG files, `pack.toml`, Iconify JSON or a Linux icon theme. [docs/icon-packs.md](docs/icon-packs.md) describes the formats
+- **Icons:** 16 icon packs, or your own as SVG files, `pack.toml`, Iconify JSON or a Linux icon theme. [docs/icon-packs.md](docs/icon-packs.md) describes the formats. Single icons can be replaced too
 - **File types:** "Image", "PNG image" or "PNG file", and your own names for other extensions
 - **Settings:** on a page that shows every change at once, or in a TOML file
 

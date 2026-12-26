@@ -104,7 +104,7 @@ impl Explorer {
     /// Reads what the shown columns need and the list does not have yet.
     pub(super) fn read_facts(&mut self, cx: &mut Context<Self>) {
         let columns = &self.settings.columns;
-        let wants = |column| columns.shown.contains(&column) || columns.sort == column;
+        let wants = |column| columns.shown.contains(&column) || self.order.0 == column;
         let (items, pixels) = (wants(Column::Items), wants(Column::Dimensions));
         if self.view != View::Details || !(items || pixels) {
             return;
@@ -150,8 +150,7 @@ impl Explorer {
                 }
             }
             this.update(cx, |this, cx| {
-                let sort = this.settings.columns.sort;
-                if matches!(sort, Column::Items | Column::Dimensions) {
+                if matches!(this.order.0, Column::Items | Column::Dimensions) {
                     this.filter();
                     cx.notify();
                 }

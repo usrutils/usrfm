@@ -163,6 +163,7 @@ impl Explorer {
         let mut parts = vec![
             self.preview(narrow, theme).into_any_element(),
             settings_panel(rows, theme).into_any_element(),
+            self.single_icons(theme, cx).into_any_element(),
         ];
         if own {
             parts.push(formats(narrow, theme).into_any_element());

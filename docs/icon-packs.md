@@ -141,8 +141,48 @@ usrfm tells you about mistakes, such as a missing file or an unknown word. The r
 | `menu` | open a menu |
 | `check` | the chosen entry in a list |
 | `chevron` | small arrow for lists. Draw it pointing to the right, usrfm turns it |
+| `info` | details and notes |
+| `lock` | open as root |
+| `search` | search |
 
-The other names that usrfm knows are in [`names.json`](../assets/icons/names.json).
+If a pack uses other names for its files, usrfm also looks for these, in this order:
+
+| Icon | Other names |
+| --- | --- |
+| `add` | `plus`, `add-01`, `plus-sign` |
+| `archive` | `file-zip`, `file-archive`, `folder-zip`, `zip`, `box` |
+| `back` | `arrow-left`, `left`, `arrow-back` |
+| `check` | `tick`, `checkmark`, `done`, `check-tick` |
+| `chevron` | `caret-right`, `chevron-right`, `right`, `arrow-right-s`, `chevron-forward` |
+| `code` | `file-code`, `document-code`, `code-file` |
+| `computer` | `laptop`, `device-laptop`, `monitor`, `desktop` |
+| `copy` | `content-copy`, `duplicate`, `file-copy`, `files` |
+| `cut` | `scissors`, `content-cut`, `scissor`, `scissor-01` |
+| `desktop` | `monitor`, `device-desktop`, `computer` |
+| `disk` | `hard-drive`, `hard-drives`, `hdd`, `drive`, `storage`, `server` |
+| `documents` | `file-text`, `document-text`, `file-detail`, `document`, `docs`, `file` |
+| `downloads` | `download`, `arrow-download`, `download-simple` |
+| `file` | `document` |
+| `forward` | `arrow-right`, `right`, `arrow-forward` |
+| `hidden` | `eye-slash`, `eye-off`, `eye-closed`, `eye-close`, `visibility-off`, `hide` |
+| `home` | `house` |
+| `info` | `info-circle`, `information-circle`, `information`, `info-box` |
+| `lock` | `lock-simple`, `lock-closed`, `lock-01`, `lock-on`, `locked`, `padlock`, `lock-alt`, `square-lock-01` |
+| `menu` | `list`, `list-bullets`, `menu-fold` |
+| `music` | `music-notes`, `music-note` |
+| `paste` | `clipboard`, `clipboard-paste`, `content-paste`, `clipboard-text`, `copy-paste` |
+| `pictures` | `image`, `photo`, `picture` |
+| `refresh` | `arrow-clockwise`, `refresh-cw`, `arrow-sync`, `reload` |
+| `rename` | `pencil-simple`, `pencil`, `edit`, `pen`, `pencil-edit-01`, `edit-02`, `edit-2`, `write` |
+| `search` | `magnifying-glass`, `search-01`, `magnifier`, `search-2`, `magnify` |
+| `settings` | `gear-six`, `cog`, `gear`, `setting` |
+| `terminal` | `terminal-window`, `terminal-2`, `command-line`, `console`, `window-terminal`, `terminal-box`, `code-box` |
+| `text` | `file-text`, `document-text`, `file-detail`, `document`, `docs`, `file` |
+| `trash` | `delete`, `delete-bin`, `delete-02`, `bin`, `delete-2`, `trash-2` |
+| `up` | `arrow-up`, `arrow-upward` |
+| `videos` | `film-strip`, `film`, `video`, `movie` |
+| `visible` | `eye`, `visibility`, `show` |
+| `window` | `app-window`, `window-new`, `browser`, `browser-window`, `application`, `open-in-new` |
 
 ## 3. An Iconify set
 

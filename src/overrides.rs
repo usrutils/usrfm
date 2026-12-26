@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::settings::View;
+use crate::settings::{Column, View};
 
 const VIEWS: [(View, &str); 4] = [
     (View::Details, "details"),
@@ -32,6 +32,11 @@ impl Overrides {
                 "CREATE TABLE IF NOT EXISTS folders (
                     path TEXT PRIMARY KEY,
                     view TEXT NOT NULL
+                ) STRICT;
+                CREATE TABLE IF NOT EXISTS orders (
+                    path TEXT PRIMARY KEY,
+                    sort TEXT NOT NULL,
+                    descending INTEGER NOT NULL
                 ) STRICT;",
             )?;
             Ok(Self(db))
@@ -73,8 +78,44 @@ impl Overrides {
         Ok(())
     }
 
+    /// The column and whether it is descending. None: like the settings say.
+    pub fn order(&self, dir: &Path) -> Option<(Column, bool)> {
+        let sql = "SELECT sort, descending FROM orders WHERE path = ?1";
+        let row = self.0.query_row(sql, params![dir.to_str()?], |row| {
+            Ok((row.get::<_, String>(0)?, row.get(1)?))
+        });
+        let (name, descending) = row.optional().ok()??;
+        let column = serde_json::from_value(name.into()).ok()?;
+        Some((column, descending))
+    }
+
+    pub fn set_order(&self, dir: &Path, order: Option<(Column, bool)>) -> rusqlite::Result<()> {
+        let Some(path) = dir.to_str() else {
+            return Ok(());
+        };
+        let name = |column: Column| {
+            serde_json::to_value(column)
+                .ok()?
+                .as_str()
+                .map(String::from)
+        };
+        match order.and_then(|(column, descending)| Some((name(column)?, descending))) {
+            Some((name, descending)) => self.0.execute(
+                "INSERT INTO orders (path, sort, descending) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (path) DO UPDATE
+                 SET sort = excluded.sort, descending = excluded.descending",
+                params![path, name, descending],
+            ),
+            None => self
+                .0
+                .execute("DELETE FROM orders WHERE path = ?1", params![path]),
+        }?;
+        Ok(())
+    }
+
     pub fn clear(&self) -> rusqlite::Result<()> {
-        self.0.execute("DELETE FROM folders", []).map(|_| ())
+        self.0
+            .execute_batch("DELETE FROM folders; DELETE FROM orders;")
     }
 }
 
@@ -97,7 +138,17 @@ mod tests {
         assert_eq!(db.view(folder), Some(View::Gallery));
         db.set_view(folder, None).unwrap();
         assert_eq!(db.view(folder), None);
+        assert_eq!(db.order(folder), None);
+        db.set_order(folder, Some((Column::Size, false))).unwrap();
+        db.set_order(folder, Some((Column::Modified, true)))
+            .unwrap();
+        assert_eq!(db.order(folder), Some((Column::Modified, true)));
+        db.set_order(folder, None).unwrap();
+        assert_eq!(db.order(folder), None);
+        db.set_order(Path::new("/b"), Some((Column::Kind, false)))
+            .unwrap();
         db.clear().unwrap();
+        assert_eq!(db.order(Path::new("/b")), None);
         assert_eq!(db.view(Path::new("/b")), None);
         drop(db);
         std::fs::remove_dir_all(dir).unwrap();

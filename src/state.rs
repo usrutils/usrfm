@@ -9,7 +9,7 @@ use std::{fs, io};
 
 use rusqlite::{Connection, params};
 
-/// Older folders are forgotten.
+/// Older ones are forgotten.
 const KEEP: usize = 50;
 
 pub struct State(Connection);
@@ -27,6 +27,10 @@ impl State {
                 "CREATE TABLE IF NOT EXISTS recent (
                     path TEXT PRIMARY KEY,
                     opened INTEGER NOT NULL
+                ) STRICT;
+                CREATE TABLE IF NOT EXISTS recent_files (
+                    path TEXT PRIMARY KEY,
+                    opened INTEGER NOT NULL
                 ) STRICT;",
             )?;
             Ok(Self(db))
@@ -34,37 +38,61 @@ impl State {
         open().map_err(|error| error.to_string())
     }
 
+    pub fn add_recent(&self, dir: &Path) -> rusqlite::Result<()> {
+        self.add("recent", dir)
+    }
+
+    /// Folders, newest first.
+    pub fn recent(&self, limit: usize) -> rusqlite::Result<Vec<PathBuf>> {
+        self.newest("recent", limit)
+    }
+
+    pub fn add_recent_file(&self, file: &Path) -> rusqlite::Result<()> {
+        self.add("recent_files", file)
+    }
+
+    /// Newest first.
+    pub fn recent_files(&self, limit: usize) -> rusqlite::Result<Vec<PathBuf>> {
+        self.newest("recent_files", limit)
+    }
+
     /// Paths that are not valid Unicode are skipped.
-    pub fn add_recent(&self, path: &Path) -> rusqlite::Result<()> {
+    fn add(&self, table: &'static str, path: &Path) -> rusqlite::Result<()> {
         let Some(path) = path.to_str() else {
             return Ok(());
         };
         // A counter keeps the order right even when the clock changes.
         self.0.execute(
-            "INSERT INTO recent (path, opened)
-             VALUES (?1, (SELECT coalesce(max(opened), 0) + 1 FROM recent))
-             ON CONFLICT (path) DO UPDATE SET opened = excluded.opened",
+            &format!(
+                "INSERT INTO {table} (path, opened)
+                 VALUES (?1, (SELECT coalesce(max(opened), 0) + 1 FROM {table}))
+                 ON CONFLICT (path) DO UPDATE SET opened = excluded.opened"
+            ),
             params![path],
         )?;
         self.0.execute(
-            "DELETE FROM recent WHERE path NOT IN
-             (SELECT path FROM recent ORDER BY opened DESC LIMIT ?1)",
+            &format!(
+                "DELETE FROM {table} WHERE path NOT IN
+                 (SELECT path FROM {table} ORDER BY opened DESC LIMIT ?1)"
+            ),
             params![KEEP as i64],
         )?;
         Ok(())
     }
 
-    /// Newest first.
-    pub fn recent(&self, limit: usize) -> rusqlite::Result<Vec<PathBuf>> {
+    fn newest(&self, table: &'static str, limit: usize) -> rusqlite::Result<Vec<PathBuf>> {
         self.0
-            .prepare("SELECT path FROM recent ORDER BY opened DESC LIMIT ?1")?
+            .prepare(&format!(
+                "SELECT path FROM {table} ORDER BY opened DESC LIMIT ?1"
+            ))?
             .query_map(params![limit as i64], |row| row.get::<_, String>(0))?
             .map(|path| path.map(PathBuf::from))
             .collect()
     }
 
     pub fn clear_recent(&self) -> rusqlite::Result<()> {
-        self.0.execute("DELETE FROM recent", [])?;
+        self.0
+            .execute_batch("DELETE FROM recent; DELETE FROM recent_files;")?;
         // Deleted rows can stay readable in the file until it is rewritten.
         self.0.execute_batch("VACUUM")
     }
@@ -85,7 +113,10 @@ mod tests {
             state.add_recent(Path::new(&format!("/{i}"))).unwrap();
         }
         assert_eq!(state.recent(1000).unwrap().len(), KEEP);
+        state.add_recent_file(Path::new("/f.txt")).unwrap();
+        assert_eq!(state.recent_files(9).unwrap(), [PathBuf::from("/f.txt")]);
         state.clear_recent().unwrap();
+        assert!(state.recent_files(9).unwrap().is_empty());
         assert!(state.recent(9).unwrap().is_empty());
     }
 }

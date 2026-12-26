@@ -33,6 +33,8 @@ pub struct Settings {
     pub columns: Columns,
     /// Remember the view of each folder. `view` is for the others.
     pub view_per_folder: bool,
+    /// Remember the order of each folder. The one in `columns` is for the others.
+    pub sort_per_folder: bool,
     pub sizes: Sizes,
     pub types: Types,
     pub computer: Computer,
@@ -65,8 +67,35 @@ pub struct Appearance {
     pub font_size: f32,
     pub animations: bool,
     pub home: HomeName,
-    /// The logo at the top left.
-    pub logo: bool,
+    /// At the top left.
+    #[serde(deserialize_with = "logo")]
+    pub logo: Logo,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Logo {
+    /// `#usrfm`
+    #[default]
+    Full,
+    /// `#u`
+    Short,
+    None,
+}
+
+/// It was a switch before.
+fn logo<'de, D: serde::Deserializer<'de>>(value: D) -> Result<Logo, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Value {
+        Switch(bool),
+        Logo(Logo),
+    }
+    Ok(match Value::deserialize(value)? {
+        Value::Switch(true) => Logo::Full,
+        Value::Switch(false) => Logo::None,
+        Value::Logo(logo) => logo,
+    })
 }
 
 /// What the address bar calls the home folder.
@@ -110,6 +139,9 @@ pub struct IconSettings {
     /// The user's own pack, used when `pack` is `custom`: a folder or an Iconify JSON file.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub custom: Option<PathBuf>,
+    /// Other drawings for single icons, by name: the name of another icon, `pack:name`, or the
+    /// path of an SVG or PNG file.
+    pub single: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,13 +255,14 @@ pub enum Unit {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Computer {
-    /// `disks`, `personal` and `recent`.
+    /// `overview`, `disks`, `personal`, `pinned`, `recent` and `files`.
     pub hidden: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Columns {
+    /// For folders without an order of their own.
     pub sort: Column,
     pub descending: bool,
     /// From left to right. The name is always there.
@@ -351,6 +384,7 @@ impl Default for Settings {
             icons: IconSettings::default(),
             columns: Columns::default(),
             view_per_folder: true,
+            sort_per_folder: true,
             sizes: Sizes::default(),
             types: Types::default(),
             computer: Computer::default(),
@@ -373,7 +407,7 @@ impl Default for Appearance {
             font_size: 13.,
             animations: true,
             home: HomeName::default(),
-            logo: true,
+            logo: Logo::default(),
         }
     }
 }
@@ -388,6 +422,7 @@ impl Default for IconSettings {
             fill: None,
             colors: IconColors::default(),
             custom: None,
+            single: BTreeMap::new(),
         }
     }
 }
@@ -495,7 +530,8 @@ const OPTIONAL: [(&str, &str); 7] = [
     ("wormhole", "relay"),
 ];
 /// Tables whose keys are chosen by the user, so a missing key was removed.
-const MAPS: [(&str, &str); 3] = [
+const MAPS: [(&str, &str); 4] = [
+    ("icons", "single"),
     ("columns", "widths"),
     ("open", "programs"),
     ("keymap", "keys"),
@@ -603,6 +639,20 @@ mod tests {
             (settings.icons.pack.as_str(), settings.icons.style.as_str()),
             ("ph", "Bold")
         );
+    }
+
+    #[test]
+    fn reads_the_logo_of_older_files() {
+        let logo = |value: &str| parse(&format!("[appearance]\nlogo = {value}"));
+        for (value, expected) in [
+            ("true", Logo::Full),
+            ("false", Logo::None),
+            ("\"short\"", Logo::Short),
+            ("\"none\"", Logo::None),
+        ] {
+            assert_eq!(logo(value).unwrap().appearance.logo, expected);
+        }
+        assert!(logo("\"huge\"").is_err());
     }
 
     #[test]

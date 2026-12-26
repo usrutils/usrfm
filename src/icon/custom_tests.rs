@@ -428,3 +428,38 @@ fn real_themes() {
         println!("{count} extensions drawn in {:?}", start.elapsed());
     }
 }
+
+#[test]
+fn single_icons_get_other_drawings() {
+    let dir = Dir::new();
+    dir.write(
+        "mine.SVG",
+        r#"<svg viewBox="0 0 8 8"><path d="M1 1H7V7Z"/></svg>"#,
+    );
+    let packs = bundled();
+    let mut settings = IconSettings::default();
+    let before = IconSet::new(&packs, &settings);
+    let mut set = |name: &str, source: &str| {
+        settings.single.insert(name.into(), source.into());
+    };
+    set("home", "folder");
+    set("folder", "home");
+    set("disk", "lucide:usb");
+    set("music", dir.0.join("mine.SVG").to_str().unwrap());
+    set("videos", "/no/such/file.svg");
+    set("nonsense", "home");
+    set("trash", "nowhere:trash");
+    let after = IconSet::new(&packs, &settings);
+    let svg = |set: &IconSet, icon| set.drawings[&icon].svg().to_string();
+    // They change places.
+    assert_eq!(svg(&after, Icon::Home), svg(&before, Icon::Folder));
+    assert_eq!(svg(&after, Icon::Folder), svg(&before, Icon::Home));
+    let lucide = packs.iter().find(|pack| pack.id == "lucide").unwrap();
+    assert_eq!(svg(&after, Icon::Disk), lucide.style("Bold").icons["usb"]);
+    assert_ne!(svg(&after, Icon::Music), svg(&before, Icon::Music));
+    // Broken ones stay as they were, and say why.
+    for icon in [Icon::Videos, Icon::Trash] {
+        assert_eq!(svg(&after, icon), svg(&before, icon));
+    }
+    assert_eq!(after.single_problems.len(), 3);
+}

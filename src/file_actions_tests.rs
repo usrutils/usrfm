@@ -202,6 +202,31 @@ fn cut_moves_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn undo_takes_back_a_cut_first(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, cx);
+    let cut = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |this, cx| this.work.operations.read(cx).cut_files())
+    };
+    click(&view, cx, "row 1");
+    keys(&view, cx, "ctrl-c");
+    keys(&view, cx, "ctrl-v");
+    let copied = files.list("");
+    assert_eq!(copied.len(), 4);
+    click(&view, cx, "row 1");
+    keys(&view, cx, "ctrl-x");
+    assert!(cut(cx).is_some());
+    keys(&view, cx, "ctrl-z");
+    // Only the cut is gone, and pasting does nothing.
+    assert!(cut(cx).is_none());
+    assert_eq!(files.list(""), copied);
+    keys(&view, cx, "ctrl-v");
+    assert_eq!(files.list(""), copied);
+    keys(&view, cx, "ctrl-z");
+    assert_eq!(files.list("").len(), 3);
+}
+
+#[gpui::test]
 fn the_clipboard_of_others(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, cx);

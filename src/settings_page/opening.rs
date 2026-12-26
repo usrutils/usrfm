@@ -364,13 +364,20 @@ impl Explorer {
             rows.push(row.into_any_element());
         }
         let parts = [
+            (
+                "overview",
+                "Clock and system",
+                "Time, date, processor and memory",
+            ),
             ("disks", "Disks", "Drives and how full they are"),
             (
                 "personal",
                 "Your folders",
                 "Home, Desktop, Documents and so on",
             ),
-            ("recent", "Recent", "Folders you opened last"),
+            ("pinned", "Pinned", "Folders you added to the sidebar"),
+            ("recent", "Recent folders", "Folders you opened last"),
+            ("files", "Recent files", "Files you opened last"),
         ];
         let mut computer = vec![
             setting_row()

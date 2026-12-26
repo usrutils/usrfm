@@ -8,7 +8,7 @@ use gpui::{AnyElement, Context, Div, div, prelude::*, px};
 use super::fields::Field;
 use super::slider::Slider;
 use crate::explorer::Explorer;
-use crate::settings::{Appearance, HomeName, ThemeChoice};
+use crate::settings::{Appearance, HomeName, Logo, ThemeChoice};
 use crate::theme::{Theme, color};
 use crate::widgets::{action_button, keyboard, setting, setting_row, settings_panel, wide_setting};
 
@@ -54,6 +54,17 @@ impl Explorer {
             theme,
             cx,
         );
+        let logo = self.choice(
+            &[
+                ("#usrfm", Logo::Full),
+                ("#u", Logo::Short),
+                ("None", Logo::None),
+            ],
+            look.logo,
+            |settings, logo| settings.appearance.logo = logo,
+            theme,
+            cx,
+        );
         let changed = *look != Appearance::default();
         let reset =
             action_button("Reset appearance", false, changed, theme).when(changed, |button| {
@@ -91,7 +102,7 @@ impl Explorer {
             )
             .into_any_element(),
             setting("Logo", "At the top left of the window", theme)
-                .child(self.toggle("logo", |settings| &mut settings.appearance.logo, theme, cx))
+                .child(logo)
                 .into_any_element(),
             setting(
                 "Animations",

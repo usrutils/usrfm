@@ -10,6 +10,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point};
 
 use super::view::crumbs;
 use super::*;
+use crate::settings::Column;
 
 /// A folder with test files, removed at the end.
 struct Files(PathBuf);
@@ -517,7 +518,12 @@ fn columns_change_size_and_order(cx: &mut TestAppContext) {
     );
     click(cx, "column Size");
     assert_eq!(names(&view, cx)[1], "b000.txt");
-    assert!(saved(&files).columns.descending);
+    // Only this folder is in another order.
+    assert!(!saved(&files).columns.descending);
+    assert_eq!(
+        view.read_with(cx, |this, _| this.order),
+        (Column::Size, true)
+    );
 }
 
 #[gpui::test]
@@ -864,6 +870,72 @@ fn each_folder_keeps_its_view(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn each_folder_keeps_its_order(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, files.page(""), cx);
+    let order = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.order);
+    let (by_name, by_size) = ((Column::Name, false), (Column::Size, true));
+    click(cx, "column Size");
+    click(cx, "column Size");
+    assert_eq!(order(cx), by_size);
+    view.update(cx, |this, cx| this.go(files.page("sub"), cx));
+    cx.run_until_parked();
+    assert_eq!(order(cx), by_name);
+    click(cx, "back");
+    assert_eq!(order(cx), by_size);
+
+    view.update(cx, |this, cx| {
+        this.change_now(|settings| settings.sort_per_folder = false, cx);
+    });
+    assert_eq!(order(cx), by_name);
+    click(cx, "column Modified");
+    assert_eq!(saved(&files).columns.sort, Column::Modified);
+    click(cx, "forward");
+    assert_eq!(order(cx), (Column::Modified, false));
+}
+
+#[gpui::test]
+fn single_icons_can_be_changed(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    click(cx, "category Icons");
+    click(cx, "icon home");
+    assert!(cx.debug_bounds("icon choices").is_some());
+    let single = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |this, _| this.settings.icons.single.clone())
+    };
+    view.update(cx, |this, cx| {
+        this.change(
+            |settings| {
+                let single = &mut settings.icons.single;
+                single.insert("home".into(), "lucide:home".into());
+            },
+            cx,
+        );
+    });
+    view.update(cx, |this, cx| this.save_settings(cx));
+    cx.run_until_parked();
+    assert_eq!(saved(&files).icons.single, single(cx));
+    click(cx, "button Reset all icons");
+    view.update(cx, |this, cx| this.save_settings(cx));
+    cx.run_until_parked();
+    assert!(saved(&files).icons.single.is_empty());
+}
+
+#[gpui::test]
+fn my_pc_shows_pinned_folders(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Computer, cx);
+    assert!(cx.debug_bounds("overview").is_some());
+    assert!(cx.debug_bounds("pinned sub").is_none());
+    let sub = files.0.join("files/sub");
+    view.update(cx, |this, cx| this.add_to_sidebar(&sub, None, 0, cx));
+    cx.run_until_parked();
+    click(cx, "pinned sub");
+    assert_eq!(view.read_with(cx, |this, _| this.dir()), Some(sub));
+}
+
+#[gpui::test]
 fn sections_of_my_pc_can_be_hidden(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, Page::Computer, cx);
@@ -871,7 +943,7 @@ fn sections_of_my_pc_can_be_hidden(cx: &mut TestAppContext) {
     assert_eq!(saved(&files).computer.hidden, ["personal"]);
     assert!(cx.debug_bounds("hide personal").is_none());
     view.update(cx, |this, cx| {
-        for id in ["disks", "recent"] {
+        for id in view::PARTS.into_iter().filter(|id| *id != "personal") {
             this.show_part(id, false, cx);
         }
     });

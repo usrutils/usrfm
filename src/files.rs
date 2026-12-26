@@ -184,13 +184,13 @@ impl Explorer {
             .filter(|&ix| hidden || !self.entries[ix].is_hidden)
             .collect();
         self.hidden += count - rows.len();
-        let columns = &self.settings.columns;
+        let (sort, descending) = self.order;
         let fact = |entry: &Entry| self.facts.get(&entry.path).copied().unwrap_or_default();
         // The entries are already sorted by name, and this sort keeps that order for equals.
         rows.sort_by(|&ix_a, &ix_b| {
             let (a, b) = (&self.entries[ix_a], &self.entries[ix_b]);
-            let text = |entry: &Entry| self.fact(entry, columns.sort);
-            let order = match columns.sort {
+            let text = |entry: &Entry| self.fact(entry, sort);
+            let order = match sort {
                 Column::Name => ix_a.cmp(&ix_b),
                 Column::Size => self.size_of(a).cmp(&self.size_of(b)),
                 Column::Modified => a.modified.cmp(&b.modified),
@@ -207,11 +207,7 @@ impl Explorer {
                 | Column::Permissions
                 | Column::Target => text(a).cmp(&text(b)),
             };
-            let order = if columns.descending {
-                order.reverse()
-            } else {
-                order
-            };
+            let order = if descending { order.reverse() } else { order };
             b.is_dir.cmp(&a.is_dir).then(order)
         });
         rows.reverse();
@@ -883,8 +879,8 @@ impl Explorer {
 
     /// Click: sort. Drag: change the order.
     fn column_title(&self, column: Column, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
-        let columns = &self.settings.columns;
-        let sorted = columns.sort == column;
+        let (sort, descending) = self.order;
+        let sorted = sort == column;
         let name = SharedString::from(column_name(column));
         div()
             .id(column_name(column))
@@ -899,7 +895,7 @@ impl Explorer {
             .when(sorted, |title| title.text_color(theme.text))
             .child(div().truncate().child(name.clone()))
             .when(sorted, |title| {
-                let arrow = if columns.descending {
+                let arrow = if descending {
                     "M2.5 4.5L6 8L9.5 4.5"
                 } else {
                     "M2.5 7.5L6 4L9.5 7.5"
@@ -978,16 +974,58 @@ impl Explorer {
         self.change_now(|settings| settings.columns.shown = shown.clone(), cx);
     }
 
+    /// Sorts by a column, the other way round if it is already sorted by it.
     pub(super) fn sort_by(&mut self, column: Column, cx: &mut Context<Self>) {
-        let old = &self.settings.columns;
-        let descending = old.sort == column && !old.descending;
-        self.change_now(
-            |settings| {
-                settings.columns.sort = column;
-                settings.columns.descending = descending;
-            },
-            cx,
-        );
+        let (sort, descending) = self.order;
+        self.set_order((column, sort == column && !descending), cx);
+    }
+
+    /// Sorts the open folder, and the others too if the settings say so.
+    pub(super) fn set_order(&mut self, order: (Column, bool), cx: &mut Context<Self>) {
+        let columns = &self.settings.columns;
+        match (&self.page, self.settings.sort_per_folder) {
+            (Page::Folder(dir), true) => {
+                let dir = dir.clone();
+                let own = (order != (columns.sort, columns.descending)).then_some(order);
+                if let Some(overrides) = self.overrides()
+                    && let Err(error) = overrides.set_order(&dir, own)
+                {
+                    self.report(format!("Cannot remember the order: {error}"), cx);
+                }
+            }
+            (Page::Folder(_), false) => self.change_now(
+                |settings| {
+                    settings.columns.sort = order.0;
+                    settings.columns.descending = order.1;
+                },
+                cx,
+            ),
+            _ => return,
+        }
+        self.use_order(order, cx);
+    }
+
+    fn use_order(&mut self, order: (Column, bool), cx: &mut Context<Self>) {
+        if self.order == order {
+            return;
+        }
+        self.order = order;
+        self.filter();
+        self.read_facts(cx);
+        cx.notify();
+    }
+
+    /// The order of the open folder, from the settings and what was chosen for this folder.
+    pub(super) fn choose_order(&mut self, cx: &mut Context<Self>) {
+        let columns = &self.settings.columns;
+        let mut order = (columns.sort, columns.descending);
+        if self.settings.sort_per_folder
+            && let Page::Folder(dir) = self.page.clone()
+            && let Some(own) = self.overrides().and_then(|overrides| overrides.order(&dir))
+        {
+            order = own;
+        }
+        self.use_order(order, cx);
     }
 
     pub(super) fn reset_width(&mut self, column: Column, cx: &mut Context<Self>) {
