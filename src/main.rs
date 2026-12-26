@@ -11,6 +11,8 @@ mod archive_panel;
 mod autostart;
 mod cli;
 mod custom_menu;
+#[cfg(target_os = "linux")]
+mod default_app;
 mod explorer;
 mod file_ops;
 mod finder;

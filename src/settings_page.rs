@@ -103,6 +103,9 @@ pub struct View {
     single_icon: Option<crate::icon::Icon>,
     /// Installed programs, by name.
     apps: Vec<Program>,
+    /// The program that opens folders. None: not known yet.
+    #[cfg(target_os = "linux")]
+    default_app: Option<crate::default_app::DefaultApp>,
     /// The program for the file types that are being added.
     new_program: NewProgram,
     keymap: Entity<KeymapPage>,
@@ -141,6 +144,8 @@ impl View {
             icon_themes: Vec::new(),
             single_icon: None,
             apps: Vec::new(),
+            #[cfg(target_os = "linux")]
+            default_app: None,
             new_program: NewProgram::default(),
             keymap,
             _keymap_changes: changes,
@@ -176,6 +181,8 @@ impl Explorer {
 
     /// Finds icon themes and programs when the settings open first, so other windows do not wait.
     pub fn look_for_programs(&mut self, cx: &mut Context<Self>) {
+        #[cfg(target_os = "linux")]
+        self.look_for_default_app(cx);
         if std::mem::replace(&mut self.settings_view.has_looked, true) {
             return;
         }
@@ -196,6 +203,10 @@ impl Explorer {
         self.settings_view.category = category;
         self.settings_view.problem = None;
         self.menu_open = false;
+        #[cfg(target_os = "linux")]
+        if category == Category::Opening {
+            self.look_for_default_app(cx);
+        }
         cx.notify();
     }
 

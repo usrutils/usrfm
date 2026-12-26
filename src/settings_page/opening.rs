@@ -11,6 +11,8 @@ use gpui::{
 };
 
 use super::fields::{Field, join_command, split_command, split_extensions};
+#[cfg(target_os = "linux")]
+use crate::default_app::{self, DefaultApp};
 use crate::explorer::Explorer;
 use crate::menu::{Item, tidy};
 use crate::settings::StartPage;
@@ -202,6 +204,61 @@ impl Explorer {
         keyboard(button, theme)
     }
 
+    /// Every time the page opens, because other programs can change it.
+    #[cfg(target_os = "linux")]
+    pub(super) fn look_for_default_app(&mut self, cx: &mut Context<Self>) {
+        // Tests must not depend on the desktop of whoever runs them, or change it.
+        if cfg!(test) {
+            return;
+        }
+        let found = cx.background_spawn(async { default_app::current() });
+        cx.spawn(async move |this, cx| {
+            let found = found.await;
+            this.update(cx, |this, cx| {
+                this.settings_view.default_app = Some(found);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn become_default_app(&mut self, cx: &mut Context<Self>) {
+        self.settings_view.problem = None;
+        if let Err(error) = default_app::choose_usrfm() {
+            self.settings_problem(format!("Cannot change the default: {error}"), cx);
+        }
+        self.look_for_default_app(cx);
+    }
+
+    /// Which program opens folders for other programs, and a button to change that.
+    #[cfg(target_os = "linux")]
+    fn default_app_setting(&self, theme: Theme, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let current = self.settings_view.default_app.as_ref()?;
+        let note = match current {
+            DefaultApp::Usrfm => "Folders from other programs open in usrfm.".into(),
+            DefaultApp::Other(Some(name)) => {
+                format!("Folders from other programs open in {name}.")
+            }
+            DefaultApp::Other(None) => "Your system has not chosen one yet.".into(),
+            DefaultApp::NotInstalled => {
+                "Install usrfm first, so that it is in your app menu.".into()
+            }
+        };
+        let can_change = matches!(current, DefaultApp::Other(_));
+        let name = if *current == DefaultApp::Usrfm {
+            "usrfm is the default"
+        } else {
+            "Make usrfm the default"
+        };
+        let button = action_button(name, true, can_change, theme).when(can_change, |button| {
+            button.on_click(cx.listener(|this, _, _, cx| this.become_default_app(cx)))
+        });
+        let row = setting("Default file manager", note, theme).child(button);
+        Some(row.into_any_element())
+    }
+
     pub(super) fn opening_settings(
         &self,
         narrow: bool,
@@ -223,7 +280,8 @@ impl Explorer {
             cx,
         );
         let terminal = self.field(Field::Terminal, theme, cx).w(px(260.));
-        let general = vec![
+        #[cfg_attr(not(target_os = "linux"), expect(unused_mut))]
+        let mut general = vec![
             wide_setting("Click to open", "Files and folders", clicks, narrow, theme)
                 .into_any_element(),
             wide_setting(
@@ -243,6 +301,9 @@ impl Explorer {
             )
             .into_any_element(),
         ];
+
+        #[cfg(target_os = "linux")]
+        general.extend(self.default_app_setting(theme, cx));
 
         let mut programs = vec![
             setting_row()

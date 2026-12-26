@@ -29,7 +29,7 @@ usrfm needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later. Th
 
 ### Default file manager
 
-The script keeps the default file manager you had. To open folders from other programs with usrfm:
+The script keeps the default file manager you had. To open folders from other programs with usrfm, choose **Settings > Opening files > Make usrfm the default**, or run:
 
 ```sh
 xdg-mime default org.usrutils.usrfm.desktop inode/directory
