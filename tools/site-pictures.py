@@ -49,6 +49,8 @@ CROPS = {
     "part-properties": ("properties", 646, 84, 1020, 1342),
     "part-compress": ("compress", 684, 249, 944, 1013),
     "part-receive": ("receive", 704, 552, 904, 408),
+    "part-server": ("server", 14, 100, 1500, 900),
+    "part-server-form": ("server-form", 604, 232, 1104, 1048),
     "part-plugins": ("plugins", 836, 116, 1454, 1080),
     "part-menu-editor": ("settings-menu", 836, 116, 1454, 1010),
     "part-code": ("preview-code", 120, 62, 1300, 960),
@@ -167,7 +169,7 @@ def pages():
     for page in sorted(DOCS.rglob("*.md")):
         text = page.read_text()
         # index.md is the folder itself, every other page gets a folder of its own.
-        depth = len(page.relative_to(DOCS).parts) - (page.name == "index.md")
+        depth = len(page.relative_to(DOCS).parts) - 1  # Zensical and GitHub both start at the file
         new = block.sub(
             lambda m: f"<!-- picture: {m[1]} | {m[2]} -->\n{picture(m[1], m[2], '../' * depth)}\n<!-- /picture -->", text)
         if new != text:

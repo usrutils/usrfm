@@ -45,3 +45,5 @@ usrfm never replaces a file without asking. It shows both files with size and da
 If you cut a file and have not pasted it, <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back the cut.
 
 Before it undoes something, usrfm looks whether the files are still as it left them. If you have changed one, or something else has the old name now, it says so and changes nothing. There is no redo.
+
+Changes on a [server](servers.md) cannot be undone.

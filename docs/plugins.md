@@ -11,7 +11,11 @@ A plugin is a program that talks to usrfm over its input and output, in any lang
 - **columns** to the details view
 - **previews** for files that usrfm cannot show
 
-[examples/plugins](../examples/plugins) has two that you can use as they are: `git-status` and `checksum-file`. Both need Python 3, and the first one needs Git. It is a smaller version of the Git column that comes with usrfm.
+<!-- picture: part-plugins | The plugins page of the settings. At the top are four parts of usrfm with switches, below them the plugin Checksum files. -->
+<div class="shot"><picture class="only-dark"><source type="image/jxl" srcset="assets/img/part-plugins-dark-727.jxl 727w, assets/img/part-plugins-dark-1454.jxl 1454w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="assets/img/part-plugins-dark-727.avif 727w, assets/img/part-plugins-dark-1454.avif 1454w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="assets/img/part-plugins-dark-727.webp 727w, assets/img/part-plugins-dark-1454.webp 1454w" sizes="(min-width: 60em) 48rem, 95vw"><img src="assets/img/part-plugins-dark-727.png" alt="The plugins page of the settings. At the top are four parts of usrfm with switches, below them the plugin Checksum files." width="727" height="540" decoding="async" loading="lazy"></picture><picture class="only-light"><source type="image/jxl" srcset="assets/img/part-plugins-light-727.jxl 727w, assets/img/part-plugins-light-1454.jxl 1454w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="assets/img/part-plugins-light-727.avif 727w, assets/img/part-plugins-light-1454.avif 1454w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="assets/img/part-plugins-light-727.webp 727w, assets/img/part-plugins-light-1454.webp 1454w" sizes="(min-width: 60em) 48rem, 95vw"><img src="assets/img/part-plugins-light-727.png" alt="The plugins page of the settings. At the top are four parts of usrfm with switches, below them the plugin Checksum files." width="727" height="540" decoding="async" loading="lazy"></picture></div>
+<!-- /picture -->
+
+The source code of usrfm has two in the folder `examples/plugins` that you can use as they are: `git-status` and `checksum-file`. Both need Python 3, and the first one needs Git. It is a smaller version of the Git column that comes with usrfm.
 
 ## Install one
 
@@ -34,6 +38,7 @@ on = ["git-status"]
 | Part | In the settings file | |
 |---|---|---|
 | Previews | `off = ["previews"]` | On at first. While it is off, previews of plugins are not shown either |
+| Archives | `off = ["archives"]` | On at first |
 | Wormhole | `off = ["wormhole"]` | On at first |
 | Git status | `on = ["usrfm/git-status"]` | Off at first. Adds the column **Git** |
 
@@ -108,6 +113,12 @@ for line in sys.stdin:
 ```
 
 `flush=True` matters: without it, Python keeps the answer back and usrfm waits for nothing.
+
+You can try a plugin without usrfm. Give it one request and look at the answer:
+
+```sh
+echo '{"id": 1, "method": "column", "params": {"column": "size", "paths": ["/home/mia/a.gz"]}}' | python3 main.py
+```
 
 ## plugin.toml
 

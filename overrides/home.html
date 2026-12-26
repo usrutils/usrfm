@@ -97,7 +97,7 @@
   <div class="words">
     <h2>Plugins in any language</h2>
     <p>A plugin is a program that reads and writes lines of JSON. It can add actions, columns and previews. Parts of usrfm that you do not need, such as Wormhole, have a switch on the same page.</p>
-    <p><a href="{{ 'customize/plugins/' | url }}">Write a plugin</a></p>
+    <p><a href="{{ 'plugins/' | url }}">Write a plugin</a></p>
   </div>
 </section>
 
@@ -125,10 +125,19 @@
 
 <section class="band split">
   <div class="words">
+    <h2>Your servers, in the sidebar</h2>
+    <p>Folders on SFTP, FTP and S3 servers open like your own. Copy, move and rename there, or open a file and let usrfm upload it when you have saved it. Passwords stay in the password store of your system.</p>
+    <p><a href="{{ 'guide/servers/' | url }}">How servers work</a></p>
+  </div>
+  <div class="shine">{{ shot("part-server", "The folder home on a server, next to a sidebar with the servers Home server, Website and Backups.", 1500, 900, "(min-width: 60em) 40rem, 92vw") }}</div>
+</section>
+
+<section class="band split find">
+  <div class="shine tall">{{ shot("part-properties", "The properties of the picture Low tide.jpg. Its signature says JPEG image, and below are four checksums.", 1020, 1342, "24rem") }}</div>
+  <div class="words">
     <h2>What a file really is</h2>
     <p>The properties show what the first bytes of a file say, no matter what it is called. They also have its checksums, permissions and dates, and the disk it is on. You can save all of it as JSON.</p>
   </div>
-  <div class="shine tall">{{ shot("part-properties", "The properties of the picture Low tide.jpg. Its signature says JPEG image, and below are four checksums.", 1020, 1342, "24rem") }}</div>
 </section>
 
 <section class="band split turner">
@@ -187,7 +196,7 @@ disk = "lucide:usb"</code></pre></div>
   <div class="columns">
     <div><h3>Undo</h3><p><kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back what you did with your files. Files that go to another disk are checked there before the originals are removed.</p></div>
     <div><h3>Follows along</h3><p>When another program adds or removes files, the open folder shows it by itself.</p></div>
-    <div><h3>No telemetry</h3><p>usrfm connects to the internet only for Wormhole. It has no account and does not look for updates.</p></div>
+    <div><h3>No telemetry</h3><p>usrfm connects only to servers that you add, and for Wormhole. It has no account and does not look for updates.</p></div>
     <div><h3>Quick start</h3><p>The first window after you log in takes about half a second. If you want that one at once too, usrfm can get ready at login.</p></div>
   </div>
 </section>

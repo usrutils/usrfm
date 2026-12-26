@@ -12,6 +12,11 @@ edit_uri = "edit/main/docs/"
 copyright = """
 Copyright &copy; 2026 Arne K. &middot; Code under the EUPL-1.2 &middot; Docs under <a href="https://creativecommons.org/licenses/by-nc/4.0/">CC BY-NC 4.0</a>
 """
+# For maintainers. They are read on GitHub.
+exclude_docs = """
+releasing.md
+testing-macos.md
+"""
 extra_css = ["stylesheets/extra.css"]
 extra_javascript = ["javascripts/site.js"]
 
@@ -29,6 +34,7 @@ nav = [
     { "Archives" = "guide/archives.md" },
     { "Preview" = "guide/preview.md" },
     { "Properties" = "guide/properties.md" },
+    { "Servers" = "guide/servers.md" },
     { "Send with Wormhole" = "guide/wormhole.md" },
   ] },
   { "Customize" = [
@@ -36,7 +42,7 @@ nav = [
     { "Right-click menu" = "customize/context-menu.md" },
     { "Keys" = "customize/keys.md" },
     { "Icon packs" = "icon-packs.md" },
-    { "Plugins" = "customize/plugins.md" },
+    { "Plugins" = "plugins.md" },
   ] },
   { "Reference" = [
     { "Settings file" = "reference/settings.md" },

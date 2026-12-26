@@ -43,4 +43,4 @@ relay = "wormhole.example.org:4001"
 
 Both devices need the same mailbox server. Mailbox addresses with `wss://` do not work yet. **Ask again** in **Settings > Files** shows the question at the next transfer.
 
-You can switch Wormhole off in **Settings > Plugins**. usrfm itself then never connects to the internet.
+You can switch Wormhole off in **Settings > Plugins**. usrfm itself then only connects to [servers](servers.md) that you add or type into the path bar.

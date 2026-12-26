@@ -14,6 +14,7 @@ usrfm [OPTION] [PATH]
 | `usrfm` | Opens what **Settings > Start** says |
 | `usrfm ~/Downloads` | Opens a folder |
 | `usrfm notes.txt` | Opens the folder of the file and selects the file |
+| `usrfm sftp://mia@example.com/srv` | Opens a folder on a [server](../guide/servers.md) |
 | `usrfm --settings` | Opens the settings |
 | `usrfm --background` | Linux only: waits without a window, so the first one opens at once |
 | `usrfm --paths` | Shows where usrfm keeps its files |

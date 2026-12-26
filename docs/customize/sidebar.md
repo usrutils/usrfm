@@ -8,6 +8,7 @@ SPDX-License-Identifier: CC-BY-NC-4.0
 The sidebar has your personal folders, your disks, and what you add to it.
 
 - **Add a folder:** drag it onto the sidebar, or right click it and choose **Add to sidebar**.
+- **Add a server:** right click empty space in the sidebar and choose **New > Server…**. [Servers](../guide/servers.md) explains the rest.
 - **Add a category:** right click empty space in the sidebar and choose **New > Category**.
 - **Change the order:** drag entries and sections. A right click has **Move up** and **Move down**.
 - **Hide something:** right click it and choose **Hide from sidebar**. **Show hidden entries** brings it back.
@@ -16,7 +17,7 @@ The sidebar has your personal folders, your disks, and what you add to it.
 **Settings > Sidebar** does the same on one page.
 
 <!-- picture: settings-sidebar | The settings page of the sidebar with the category Work, which has two folders. -->
-<div class="shot"><picture class="only-dark"><source type="image/jxl" srcset="../../assets/img/settings-sidebar-dark-1156.jxl 1156w, ../../assets/img/settings-sidebar-dark-2312.jxl 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="../../assets/img/settings-sidebar-dark-1156.avif 1156w, ../../assets/img/settings-sidebar-dark-2312.avif 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="../../assets/img/settings-sidebar-dark-1156.webp 1156w, ../../assets/img/settings-sidebar-dark-2312.webp 2312w" sizes="(min-width: 60em) 48rem, 95vw"><img src="../../assets/img/settings-sidebar-dark-1156.png" alt="The settings page of the sidebar with the category Work, which has two folders." width="1156" height="756" decoding="async" loading="lazy"></picture><picture class="only-light"><source type="image/jxl" srcset="../../assets/img/settings-sidebar-light-1156.jxl 1156w, ../../assets/img/settings-sidebar-light-2312.jxl 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="../../assets/img/settings-sidebar-light-1156.avif 1156w, ../../assets/img/settings-sidebar-light-2312.avif 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="../../assets/img/settings-sidebar-light-1156.webp 1156w, ../../assets/img/settings-sidebar-light-2312.webp 2312w" sizes="(min-width: 60em) 48rem, 95vw"><img src="../../assets/img/settings-sidebar-light-1156.png" alt="The settings page of the sidebar with the category Work, which has two folders." width="1156" height="756" decoding="async" loading="lazy"></picture></div>
+<div class="shot"><picture class="only-dark"><source type="image/jxl" srcset="../assets/img/settings-sidebar-dark-1156.jxl 1156w, ../assets/img/settings-sidebar-dark-2312.jxl 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="../assets/img/settings-sidebar-dark-1156.avif 1156w, ../assets/img/settings-sidebar-dark-2312.avif 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="../assets/img/settings-sidebar-dark-1156.webp 1156w, ../assets/img/settings-sidebar-dark-2312.webp 2312w" sizes="(min-width: 60em) 48rem, 95vw"><img src="../assets/img/settings-sidebar-dark-1156.png" alt="The settings page of the sidebar with the category Work, which has two folders." width="1156" height="756" decoding="async" loading="lazy"></picture><picture class="only-light"><source type="image/jxl" srcset="../assets/img/settings-sidebar-light-1156.jxl 1156w, ../assets/img/settings-sidebar-light-2312.jxl 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="../assets/img/settings-sidebar-light-1156.avif 1156w, ../assets/img/settings-sidebar-light-2312.avif 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="../assets/img/settings-sidebar-light-1156.webp 1156w, ../assets/img/settings-sidebar-light-2312.webp 2312w" sizes="(min-width: 60em) 48rem, 95vw"><img src="../assets/img/settings-sidebar-light-1156.png" alt="The settings page of the sidebar with the category Work, which has two folders." width="1156" height="756" decoding="async" loading="lazy"></picture></div>
 <!-- /picture -->
 
 ## The files behind it
@@ -45,7 +46,7 @@ color = "blue"
 
 | Key | |
 |---|---|
-| `path` | Required. A whole path, or one that starts with `~` |
+| `path` | Required. A whole path, or one that starts with `~`. A [server](../guide/servers.md#the-file-in-the-sidebar) has a `url` instead |
 | `name` | Without it, usrfm uses the name of the file: `10-projects.toml` is shown as "projects" |
 | `icon` | One of the [icon names](../icon-packs.md#names-of-the-icons). Without it, usrfm chooses one that fits the folder |
 | `color` | `accent`, `blue`, `violet`, `pink`, `red`, `orange` or `yellow` |
