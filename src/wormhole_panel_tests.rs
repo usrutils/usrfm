@@ -131,7 +131,7 @@ fn own_servers_are_checked(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn receives_into_the_chosen_folder(cx: &mut TestAppContext) {
+fn receives_into_the_open_or_another_folder(cx: &mut TestAppContext) {
     let (panel, seen, cx) = open(Job::Receive("/open".into()), true, cx);
     cx.simulate_input("bad");
     cx.simulate_keystrokes("enter");
@@ -141,13 +141,12 @@ fn receives_into_the_chosen_folder(cx: &mut TestAppContext) {
     send(cx, Event::Offer(offer("a.txt")));
 
     let answer = LINK.with_borrow(|link| link.as_ref().unwrap().answer.clone());
-    click(cx, "button Accept");
-    cx.simulate_path_prompt_response(|_| Some(vec!["/full".into()]));
-    cx.run_until_parked();
-    assert_eq!(answer.try_recv(), Ok(Some("/full".into())));
+    // Into the open folder without another question.
+    click(cx, "button Save");
+    assert_eq!(answer.try_recv(), Ok(Some("/open".into())));
     // A folder without room leaves the offer open.
     send(cx, Event::Refused("Not enough space".into()));
-    click(cx, "button Accept");
+    click(cx, "button Other folder…");
     cx.simulate_path_prompt_response(|_| Some(vec!["/other".into()]));
     cx.run_until_parked();
     assert_eq!(answer.try_recv(), Ok(Some("/other".into())));

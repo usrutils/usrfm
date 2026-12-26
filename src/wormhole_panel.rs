@@ -12,8 +12,8 @@ use fast_qr::qr::QRBuilder;
 use gpui::{
     Animation, AnimationExt, App, Bounds, ClipboardItem, Context, Div, Entity, EventEmitter,
     FocusHandle, Focusable, FontWeight, KeyDownEvent, PathPromptOptions, Pixels, SharedString,
-    Stateful, Subscription, Task, Window, black, canvas, div, fill, point, prelude::*, px, size,
-    white,
+    Stateful, Subscription, Task, Transformation, Window, black, canvas, div, fill, percentage,
+    point, prelude::*, px, size, svg, white,
 };
 
 use crate::format;
@@ -26,9 +26,9 @@ use crate::theme::{MONO, SANS, Theme};
 use crate::widgets::{bar, button, heading, mono, problem, window_glyph};
 use crate::wormhole::{self, Event, Offer, Transfer};
 
-const WIDTH: f32 = 420.;
+const WIDTH: f32 = 460.;
 const PADDING: f32 = 24.;
-const QR_SIZE: f32 = 208.;
+const QR_SIZE: f32 = 172.;
 /// Empty modules around a QR code. Scanners need them.
 const QUIET: usize = 4;
 /// The speed is the average over this time.
@@ -96,8 +96,6 @@ pub struct WormholePanel {
     speed: Speed,
     /// Shown next to the fields and the offer.
     problem: Option<String>,
-    /// The system has no folder picker, so offer the open folder.
-    no_picker: bool,
     copied: bool,
     /// "Stop the transfer?" is open.
     leaving: bool,
@@ -184,7 +182,6 @@ impl WormholePanel {
             offer: None,
             speed: Speed::default(),
             problem: None,
-            no_picker: false,
             copied: false,
             leaving: false,
             focus: cx.focus_handle(),
@@ -216,7 +213,6 @@ impl WormholePanel {
 
     fn launch(&mut self, cx: &mut Context<Self>) {
         self.problem = None;
-        self.no_picker = false;
         self.copied = false;
         self.speed = Speed::default();
         match (self.start)(&self.job, &self.code.text(cx), &self.servers) {
@@ -387,7 +383,6 @@ impl WormholePanel {
                     }
                     Ok(Err(error)) => {
                         this.problem = Some(format!("Cannot open the folder picker: {error}"));
-                        this.no_picker = true;
                         cx.notify();
                     }
                     _ => {}
@@ -634,16 +629,37 @@ impl WormholePanel {
         // Hack is 0.602 em wide. Long codes get smaller, so they are always readable whole.
         let room = WIDTH - 2. * PADDING - 88. - 34.;
         let size = (room / (code.text.chars().count() as f32 * 0.602)).clamp(11., 20.);
+        let step = |title: &'static str, text: &'static str| {
+            column(4.)
+                .child(div().font_weight(FontWeight::BOLD).child(title))
+                .child(small(text, theme).line_height(px(18.)))
+        };
         column(16.)
-            .children(code.qr.clone().map(|qr| {
-                div().flex().justify_center().child(
-                    div()
-                        .rounded(px(8.))
-                        .overflow_hidden()
-                        .bg(white())
-                        .child(qr.draw()),
-                )
-            }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(20.))
+                    .children(code.qr.clone().map(|qr| {
+                        div()
+                            .flex_none()
+                            .rounded(px(8.))
+                            .overflow_hidden()
+                            .bg(white())
+                            .child(qr.draw())
+                    }))
+                    .child(
+                        column(16.)
+                            .flex_1()
+                            .min_w_0()
+                            .child(step("On a phone", "Scan the picture with a Wormhole app."))
+                            .child(step(
+                                "On a computer",
+                                "Choose “Receive with Wormhole” in usrfm, or run \
+                                 “wormhole receive”. Then enter the code below.",
+                            )),
+                    ),
+            )
             .child(
                 div()
                     .h(px(52.))
@@ -663,10 +679,6 @@ impl WormholePanel {
                     )
                     .child(copy),
             )
-            .child(small(
-                "Run wormhole receive, or scan with a Wormhole app",
-                theme,
-            ))
             .child(self.busy("Waiting for the other device", theme, cx))
     }
 
@@ -676,7 +688,7 @@ impl WormholePanel {
             .flex()
             .items_center()
             .gap(px(12.))
-            .child(pulse(theme))
+            .child(spinner(theme))
             .child(div().flex_1().text_color(theme.muted).child(text))
             .child(self.cancel_button("Cancel", theme, cx))
     }
@@ -691,28 +703,35 @@ impl WormholePanel {
     }
 
     fn offered_view(&self, theme: Theme, cx: &mut Context<Self>) -> Div {
-        let open_folder = match &self.job {
-            Job::Receive(dir) if self.no_picker => Some(dir.clone()),
-            _ => None,
+        // Only a receiver gets an offer.
+        let dir = match &self.job {
+            Job::Receive(dir) => dir.clone(),
+            Job::Send(_) => PathBuf::new(),
         };
-        let accept = match open_folder {
-            Some(dir) => {
-                let name = dir.file_name().unwrap_or(dir.as_os_str()).to_string_lossy();
-                primary(format!("Save in {name}"), theme)
-                    .on_click(cx.listener(move |this, _, _, cx| this.accept(dir.clone(), cx)))
-            }
-            None => primary("Accept", theme)
-                .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
-        };
+        let place = column(4.)
+            .child(small("Saves in", theme))
+            .child(mono(dir.display().to_string()).truncate());
         column(16.)
+            .child(place)
             .children(self.problem.clone().map(|text| problem(text, theme)))
             .child(
-                buttons()
+                div()
+                    .flex()
+                    .gap(px(8.))
                     .child(
                         button("Decline", theme)
                             .on_click(cx.listener(|this, _, _, cx| this.decline(cx))),
                     )
-                    .child(accept),
+                    .child(div().flex_1())
+                    .child(
+                        button("Other folder…", theme)
+                            .on_click(cx.listener(|this, _, _, cx| this.pick_folder(cx))),
+                    )
+                    .child(
+                        primary("Save", theme).on_click(
+                            cx.listener(move |this, _, _, cx| this.accept(dir.clone(), cx)),
+                        ),
+                    ),
             )
     }
 
@@ -944,22 +963,20 @@ fn primary(name: impl Into<SharedString>, theme: Theme) -> Stateful<Div> {
         .child(name)
 }
 
-/// Three blocks that light up one after the other.
-fn pulse(theme: Theme) -> impl IntoElement {
-    div()
-        .flex()
-        .flex_none()
-        .gap(px(3.))
-        .children((0..3).map(|ix| {
-            div().size(px(7.)).bg(theme.accent).with_animation(
-                ("pulse", ix as usize),
-                Animation::new(Duration::from_millis(1200)).repeat(),
-                move |block, time| {
-                    let phase = (time - ix as f32 * 0.18).rem_euclid(1.);
-                    block.opacity(if phase < 0.35 { 1. } else { 0.25 })
-                },
-            )
-        }))
+/// A turning ring for steps that take an unknown time.
+fn spinner(theme: Theme) -> impl IntoElement {
+    const ARC: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-dasharray="11 100"/></svg>"##;
+    div().flex_none().size(px(16.)).rounded_full().child(
+        svg()
+            .data(ARC)
+            .size_full()
+            .text_color(theme.accent)
+            .with_animation(
+                "spinner",
+                Animation::new(Duration::from_millis(900)).repeat(),
+                |arc, time| arc.with_transformation(Transformation::rotate(percentage(time))),
+            ),
+    )
 }
 
 /// Remaining time, or None when it is too long to mean anything.
