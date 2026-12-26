@@ -512,6 +512,10 @@ impl Explorer {
         }
     }
 
+    pub(super) fn is_renaming(&self) -> bool {
+        self.work.rename.is_some()
+    }
+
     pub(super) fn is_renamed(&self, path: &Path) -> bool {
         let rename = self.work.rename.as_ref();
         rename.is_some_and(|rename| rename.path == path)

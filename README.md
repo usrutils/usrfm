@@ -27,6 +27,7 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **Views:** details, list, grid and gallery, with thumbnails for images and SVG files. Folders open in place with the arrow in front of them. There are 12 columns to show, move and resize, and usrfm can add up folder sizes. Every folder remembers its view
 - **Previews:** <kbd>Space</kbd> shows the selected file in large, and a pane beside the files can stay open. Works for images, text, code with colors, Markdown and folders
 - **File operations:** copy, cut, paste, drag, rename, trash and undo. usrfm asks before it replaces a file and checks files moved to another disk before it removes the originals
+- **Refresh:** the list follows changes made by other programs
 - **New files:** folder, text, Markdown, and empty documents, spreadsheets and presentations for LibreOffice or Microsoft Office
 - **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder while you type, or finds names in everything below it. Typing without <kbd>Ctrl</kbd>+<kbd>F</kbd> jumps to a name
 - **Selecting:** drag a box, or use <kbd>Ctrl</kbd> and <kbd>Shift</kbd> with the mouse or the arrow keys

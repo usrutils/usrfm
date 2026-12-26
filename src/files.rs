@@ -65,6 +65,13 @@ pub(super) struct Cells {
     height: f32,
 }
 
+impl Pictures {
+    /// The file has changed.
+    pub(super) fn forget(&mut self, path: &Path) {
+        self.done.retain(|(known, _), _| known != path);
+    }
+}
+
 impl Cells {
     /// The cells that a box in the content touches.
     fn touched(self, a: Point<Pixels>, b: Point<Pixels>, count: usize) -> Vec<usize> {

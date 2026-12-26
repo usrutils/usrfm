@@ -21,6 +21,7 @@ image = { version = "0.25.10", default-features = false, features = ["bmp", "gif
 jiff = "1.1.1"
 magic-wormhole = { version = "0.8.1", default-features = false, features = ["transfer"] }
 md-5 = "0.11.0"
+notify = { version = "9", default-features = false, features = ["macos_fsevent"] }
 resvg = { version = "0.49.0", default-features = false, features = ["memmap-fonts", "raster-images", "system-fonts", "text"] }
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 serde = { version = "1.0.230", features = ["derive"] }

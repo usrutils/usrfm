@@ -26,6 +26,7 @@ impl Explorer {
     /// Opens a folder in place, or closes it.
     pub(super) fn toggle_folder(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         if self.expanded.remove(&path).is_some() {
+            self.watch_folders(cx);
             self.filter();
             cx.notify();
             return;
@@ -45,6 +46,7 @@ impl Explorer {
                 match result {
                     Ok(entries) => {
                         this.add_children(path, entries);
+                        this.watch_folders(cx);
                         this.filter();
                         this.add_up_folders(true, cx);
                         this.read_facts(cx);

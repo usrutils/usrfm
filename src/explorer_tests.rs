@@ -645,6 +645,46 @@ fn typed_paths() {
 }
 
 #[gpui::test]
+fn changes_from_outside_keep_the_selection(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let dir = files.0.join("files");
+    let (view, cx) = open(&files, files.page(""), cx);
+    let read = |cx: &mut VisualTestContext| {
+        view.update(cx, |this, cx| this.read_quietly(cx).unwrap().detach());
+        cx.run_until_parked();
+    };
+    click(cx, "row 1");
+    assert_eq!(names(&view, cx), ["sub", "a.txt"]);
+    let before = view.read_with(cx, |this, _| this.read);
+    // Only looked at: nothing happens.
+    fs::read(dir.join("a.txt")).unwrap();
+    read(cx);
+    assert_eq!(view.read_with(cx, |this, _| this.read), before);
+
+    view.update(cx, |this, cx| this.toggle_folder(dir.join("sub"), cx));
+    cx.run_until_parked();
+    fs::write(dir.join("a-new.txt"), "").unwrap();
+    fs::write(dir.join("sub/inside.txt"), "").unwrap();
+    read(cx);
+    assert_eq!(
+        names(&view, cx),
+        ["sub", "deep", "inside.txt", "a-new.txt", "a.txt"]
+    );
+    let chosen = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.selected_paths());
+    assert_eq!(chosen(cx), [dir.join("a.txt")]);
+    assert_eq!(view.read_with(cx, |this, _| this.cursor), Some(4));
+
+    fs::remove_file(dir.join("a.txt")).unwrap();
+    read(cx);
+    assert!(chosen(cx).is_empty());
+    assert_eq!(view.read_with(cx, |this, _| this.cursor), None);
+
+    fs::remove_dir_all(&dir).unwrap();
+    read(cx);
+    assert!(view.read_with(cx, |this, _| this.error.is_some()));
+}
+
+#[gpui::test]
 fn received_file_shows_up(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, files.page("sub"), cx);

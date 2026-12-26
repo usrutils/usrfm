@@ -124,6 +124,7 @@ pub struct Explorer {
     wormhole: Option<(Entity<WormholePanel>, Subscription)>,
     previews: Previews,
     work: Work,
+    watch: watch::Watch,
     /// The path was just copied.
     copied: bool,
     pub recent: Vec<PathBuf>,
@@ -218,6 +219,7 @@ impl Explorer {
             wormhole: None,
             previews: Previews::new(cx),
             work: Work::new(window, cx),
+            watch: Default::default(),
             copied: false,
             recent: Vec::new(),
             state: None,
@@ -237,6 +239,10 @@ impl Explorer {
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
         };
+        // Tests decide themselves when something changes.
+        if cfg!(not(test)) {
+            explorer.start_watching(cx);
+        }
         explorer.load_recent();
         explorer.load_places(cx);
         explorer.open_thumbs(cx);
@@ -383,6 +389,7 @@ impl Explorer {
                     this.select_only(ix, cx);
                 }
                 this.scroll_to_cursor();
+                this.watch_folders(cx);
                 this.add_up_folders(false, cx);
                 this.read_facts(cx);
                 this.search_again(cx);
@@ -934,6 +941,8 @@ mod search;
 mod tree;
 #[path = "view.rs"]
 mod view;
+#[path = "watch.rs"]
+mod watch;
 
 use file_actions::{Spot, Work};
 use files::{Pictures, Press, Resize};
