@@ -373,8 +373,18 @@ else
 			"If a library is missing, install fontconfig, freetype, libxkbcommon and libxkbcommon-x11 with" \
 			"the package manager of your system."
 
+	# xdg-mime overlooks usrfm when its entry has quotes, as those of 1-rw and 2-rw had.
+	is_chosen() {
+		awk -v line="inode/directory=$ID.desktop" '
+			/^\[/ { inside = $0 == "[Default Applications]" }
+			inside && index($0, line) == 1 { found = 1 }
+			END { exit !found }
+		' "${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list" 2>/dev/null
+	}
 	default_file_manager() {
-		if has xdg-mime; then
+		if is_chosen; then
+			echo "$ID.desktop"
+		elif has xdg-mime; then
 			xdg-mime query default inode/directory 2>/dev/null || true
 		fi
 	}
@@ -387,10 +397,14 @@ else
 	mkdir -p -- "$apps" "$icons/scalable/apps"
 	cp -- "$new/$ID.svg" "$icons/scalable/apps/$ID.svg"
 	# The app menu does not look into ~/.local/bin on every desktop.
-	command=$(quoted "$bin/usrfm")
+	case $bin in
+	*[!A-Za-z0-9/._+-]*) command=\"$(quoted "$bin/usrfm")\" ;;
+	# xdg-mime does not understand quotes.
+	*) command=$bin/usrfm ;;
+	esac
 	while IFS= read -r line; do
 		case $line in
-		Exec=*) printf 'Exec="%s" %%f\n' "$command" ;;
+		Exec=*) printf 'Exec=%s %%f\n' "$command" ;;
 		*) printf '%s\n' "$line" ;;
 		esac
 	done <"$new/$ID.desktop" >"$apps/$ID.desktop"

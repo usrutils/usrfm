@@ -29,8 +29,19 @@ prefix=$(cd -- "$prefix" && pwd)
 apps=$prefix/share/applications
 icons=$prefix/share/icons/hicolor
 
+# xdg-mime overlooks usrfm when its entry has quotes, as those of 1-rw and 2-rw had.
+is_chosen() {
+    awk -v line="inode/directory=$id.desktop" '
+        /^\[/ { inside = $0 == "[Default Applications]" }
+        inside && index($0, line) == 1 { found = 1 }
+        END { exit !found }
+    ' "${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list" 2>/dev/null
+}
+
 default_file_manager() {
-    if command -v xdg-mime >/dev/null; then
+    if is_chosen; then
+        echo "$id.desktop"
+    elif command -v xdg-mime >/dev/null; then
         xdg-mime query default inode/directory 2>/dev/null || true
     fi
 }
@@ -54,10 +65,14 @@ for ((i = 0; i < ${#path}; i++)); do
         *) command+=$char ;;
     esac
 done
+# xdg-mime does not understand quotes, so they are only there when they have to be.
+if [[ $path == *[!A-Za-z0-9/._+-]* ]]; then
+    command="\"$command\""
+fi
 mkdir -p -- "$apps"
 while IFS= read -r line; do
     if [[ $line == Exec=* ]]; then
-        line="Exec=\"$command\" %f"
+        line="Exec=$command %f"
     fi
     printf '%s\n' "$line"
 done <"$root/assets/linux/$id.desktop" >"$apps/$id.desktop"
