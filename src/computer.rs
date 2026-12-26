@@ -22,6 +22,9 @@ impl Explorer {
         for place in self.sorted_folders() {
             folders = folders.child(self.folder_tile(place, theme, cx));
         }
+        // Empty tiles keep those in the last row as wide as the others.
+        let spacer = || div().flex_grow(1.).flex_basis(px(180.)).max_w(px(300.));
+        folders = folders.children((0..4).map(|_| spacer()));
         // Side by side when there is room, below each other otherwise.
         let below = div()
             .flex()

@@ -440,14 +440,7 @@ impl Explorer {
 
     /// The shortcut of a command as text.
     fn key(&self, id: &str) -> Option<String> {
-        let key = match id {
-            "open" => "Enter",
-            "select-all" => "Ctrl+A",
-            "hidden" => "Ctrl+H",
-            "refresh" => "F5",
-            _ => return None,
-        };
-        Some(key.into())
+        first_key(&self.settings.keymap, id).map(Into::into)
     }
 }
 

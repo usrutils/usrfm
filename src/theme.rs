@@ -30,12 +30,18 @@ thread_local! {
     static CHOICE: Cell<(ThemeChoice, Option<Rgba>)> = const { Cell::new((ThemeChoice::System, None)) };
 }
 
+/// Reads `#rrggbb`.
+pub fn color(text: &str) -> Option<Rgba> {
+    let digits = text.strip_prefix('#')?;
+    if digits.len() != 6 || !digits.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    u32::from_str_radix(digits, 16).ok().map(rgb)
+}
+
 /// Applies the settings to every `Theme::of` from now on.
 pub fn choose(look: &Appearance) {
-    let accent = look
-        .accent
-        .as_deref()
-        .and_then(|hex| Rgba::try_from(hex).ok());
+    let accent = look.accent.as_deref().and_then(color);
     CHOICE.set((look.theme, accent));
 }
 
@@ -82,6 +88,11 @@ impl Theme {
             theme.selected = theme.panel.blend(Rgba { a: 0.25, ..accent });
         }
         theme
+    }
+
+    /// The accent when none is chosen.
+    pub fn usrfm_green(dark: bool) -> Rgba {
+        if dark { Self::dark() } else { Self::light() }.accent
     }
 
     fn dark() -> Self {

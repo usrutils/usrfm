@@ -81,7 +81,7 @@ fn open(at: (f32, f32), cx: &mut TestAppContext) -> (Entity<Owner>, Log, &mut Vi
         action("Hidden files").checked(true),
     ];
     cx.update(|cx| {
-        cx.bind_keys(crate::explorer::keys());
+        cx.bind_keys(crate::keymap::bindings(&Default::default(), cx).0);
         cx.bind_keys(keys());
     });
     let (owner, cx) = cx.add_window_view(|window, cx| {

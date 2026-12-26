@@ -217,6 +217,7 @@ struct EntryFile {
 // Reading
 
 /// Reads the entries. A missing folder gives an empty list.
+#[cfg(test)]
 pub fn load(dir: &Path) -> Vec<Node> {
     read(dir).unwrap_or_default()
 }

@@ -43,11 +43,6 @@ fn open<'a>(
 ) -> (Entity<Explorer>, &'a mut VisualTestContext) {
     // Reading real folders happens outside the test scheduler.
     cx.executor().allow_parking();
-    cx.update(|cx| {
-        cx.bind_keys(keys());
-        cx.bind_keys(crate::input::keys());
-        cx.bind_keys(crate::menu::keys());
-    });
     let paths = Paths {
         settings: files.0.join("config/settings.toml"),
         context_menu: files.0.join("config/context-menu"),
@@ -126,46 +121,255 @@ fn missing_folder_shows_an_error(cx: &mut TestAppContext) {
     });
 }
 
+fn icons(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> settings::IconSettings {
+    view.read_with(cx, |this, _| this.settings.icons.clone())
+}
+
+fn unsaved(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> bool {
+    view.read_with(cx, |this, _| this.has_unsaved_settings())
+}
+
 #[gpui::test]
 fn changes_icon_settings_with_the_mouse(cx: &mut TestAppContext) {
     let files = Files::new();
+    let path = files.0.join("config/settings.toml");
     let (view, cx) = open(&files, Page::Computer, cx);
-    let saved = || {
-        settings::load(&files.0.join("config/settings.toml"))
-            .unwrap()
-            .icons
-    };
     click(cx, "settings");
     assert_eq!(page(&view, cx), Page::Settings);
+    click(cx, "category Icons");
 
     // Bold Phosphor has no thickness or fill, duotone has a fill.
     assert!(cx.debug_bounds("Thickness").is_none() && cx.debug_bounds("Fill strength").is_none());
     click(cx, "button Duotone");
-    assert_eq!(saved().style, "Duotone");
+    assert_eq!(icons(&view, cx).style, "Duotone");
     assert!(cx.debug_bounds("Fill strength").is_some());
 
     // The button opens and closes the menu.
     click(cx, "pack menu");
-    assert!(cx.debug_bounds("pack lucide").is_some());
+    assert!(cx.debug_bounds("pack hugeicons").is_some());
     click(cx, "pack menu");
     assert!(!view.read_with(cx, |this, _| this.menu_open));
     click(cx, "pack menu");
-    click(cx, "pack lucide");
-    assert_eq!(saved().pack, "lucide");
+    click(cx, "pack hugeicons");
+    assert!(cx.debug_bounds("pack hugeicons").is_none());
+    assert_eq!(icons(&view, cx).pack, "hugeicons");
 
     // Drag to the far end, past the edge of the track.
     let track = cx
         .debug_bounds("Thickness")
-        .expect("lucide is drawn with lines");
+        .expect("Hugeicons is drawn with lines");
     let none = Modifiers::default();
     cx.simulate_mouse_down(track.center(), MouseButton::Left, none);
     let end = point(track.right() + px(40.), track.center().y);
     cx.simulate_mouse_move(end, Some(MouseButton::Left), none);
     cx.simulate_mouse_up(end, MouseButton::Left, none);
     cx.run_until_parked();
-    assert_eq!(saved().thickness, Some(settings::THICKNESS.1));
+    assert_eq!(icons(&view, cx).thickness, Some(settings::THICKNESS.1));
+
+    // Nothing is written before Save.
+    assert!(unsaved(&view, cx) && !path.exists());
+    click(cx, "button Save");
+    assert!(!unsaved(&view, cx));
+    assert_eq!(settings::load(&path).unwrap().icons, icons(&view, cx));
+
     click(cx, "button Reset to original");
-    assert_eq!(saved().thickness, None);
+    assert_eq!(icons(&view, cx).thickness, None);
+    assert!(settings::load(&path).unwrap().icons.thickness.is_some());
+}
+
+#[gpui::test]
+fn discard_goes_back_to_the_file(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let path = files.0.join("config/settings.toml");
+    let (view, cx) = open(&files, Page::Settings, cx);
+    // Both buttons are off without changes.
+    click(cx, "button Save");
+    assert!(!path.exists());
+
+    click(cx, "category Icons");
+    click(cx, "button Thin");
+    click(cx, "category Files");
+    click(cx, "folder sizes");
+    click(cx, "show hidden");
+    assert!(view.read_with(cx, |this, _| this.settings.folder_sizes));
+    click(cx, "button Discard");
+    assert!(!unsaved(&view, cx) && !path.exists());
+    assert_eq!(
+        view.read_with(cx, |this, _| this.settings.clone()),
+        Settings::default()
+    );
+}
+
+#[gpui::test]
+fn settings_work_with_the_keyboard(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let path = files.0.join("config/settings.toml");
+    let save = if cfg!(target_os = "macos") {
+        "cmd-s"
+    } else {
+        "ctrl-s"
+    };
+    let (view, cx) = open(&files, Page::Settings, cx);
+    click(cx, "category Icons");
+    // A click on the slider also focuses it.
+    click(cx, "Size");
+    let size = icons(&view, cx).size;
+    cx.simulate_keystrokes("right right left");
+    assert_eq!(icons(&view, cx).size, size + 1.);
+    assert!(!path.exists());
+    cx.simulate_keystrokes(save);
+    assert_eq!(settings::load(&path).unwrap().icons.size, size + 1.);
+
+    // The focused slider is gone on another page, but keys still work there.
+    click(cx, "side My PC");
+    cx.simulate_keystrokes("alt-left");
+    cx.run_until_parked();
+    assert_eq!(page(&view, cx), Page::Settings);
+
+    // The third stop is the third category.
+    cx.simulate_keystrokes("tab tab tab");
+    cx.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+    cx.simulate_event(gpui::KeyUpEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("show hidden").is_some());
+}
+
+fn shown_settings(view: &Entity<Explorer>, cx: &mut VisualTestContext) -> Settings {
+    view.read_with(cx, |this, _| this.settings.clone())
+}
+
+#[gpui::test]
+fn text_fields_change_the_settings_while_typing(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    let accent = |cx: &mut VisualTestContext| shown_settings(&view, cx).appearance.accent;
+    click(cx, "field accent");
+    cx.simulate_input("#0D7dd4");
+    assert_eq!(accent(cx).as_deref(), Some("#0d7dd4"));
+    // Half a color changes nothing.
+    cx.simulate_keystrokes("backspace");
+    assert_eq!(accent(cx).as_deref(), Some("#0d7dd4"));
+    // A click on a color also changes the text, so typing goes on from there.
+    click(cx, "accent Violet");
+    click(cx, "field accent");
+    cx.simulate_keystrokes("end backspace");
+    cx.simulate_input("4");
+    assert_eq!(accent(cx).as_deref(), Some("#8b61e4"));
+    click(cx, "button Discard");
+    assert_eq!(accent(cx), None);
+
+    click(cx, "category Opening files");
+    click(cx, "field terminal");
+    cx.simulate_input("foot -e");
+    assert_eq!(shown_settings(&view, cx).open.terminal, ["foot", "-e"]);
+    click(cx, "button Discard");
+    click(cx, "field terminal");
+    cx.simulate_input("kitty");
+    assert_eq!(shown_settings(&view, cx).open.terminal, ["kitty"]);
+}
+
+#[gpui::test]
+fn adds_and_removes_programs(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    let programs = |cx: &mut VisualTestContext| {
+        let programs = shown_settings(&view, cx).open.programs;
+        programs.into_keys().collect::<Vec<_>>()
+    };
+    click(cx, "category Opening files");
+    click(cx, "field extensions");
+    cx.simulate_input("png, .JPG");
+    click(cx, "button Add");
+    assert!(programs(cx).is_empty());
+    click(cx, "field program");
+    cx.simulate_input("gimp");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(programs(cx), ["jpg", "png"]);
+    click(cx, "remove jpg");
+    assert_eq!(programs(cx), ["png"]);
+}
+
+#[gpui::test]
+fn hides_and_moves_parts_of_the_sidebar(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    let place = |name| Place {
+        name,
+        path: PathBuf::from(format!("/{name}")),
+        icon: crate::icon::Icon::Folder,
+    };
+    view.update(cx, |this, _| {
+        this.folders = ["a", "b", "c"].map(place).into()
+    });
+    click(cx, "category Sidebar");
+    click(cx, "down /a");
+    click(cx, "down /a");
+    // It is last now, so the button is off.
+    click(cx, "down /a");
+    click(cx, "up /c");
+    click(cx, "down personal");
+    click(cx, "show /b");
+    let sidebar = shown_settings(&view, cx).sidebar;
+    assert_eq!(sidebar.order[..3], ["/c", "/b", "/a"].map(PathBuf::from));
+    assert_eq!(sidebar.sections, ["disks", "personal"]);
+    assert_eq!(sidebar.hidden, ["/b"]);
+    click(cx, "show /b");
+    assert!(shown_settings(&view, cx).sidebar.hidden.is_empty());
+}
+
+#[gpui::test]
+fn an_own_pack_starts_without_an_error(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    click(cx, "category Icons");
+    click(cx, "pack menu");
+    click(cx, "pack custom");
+    assert_eq!(icons(&view, cx).pack, "custom");
+    assert!(cx.debug_bounds("button Choose folder…").is_some());
+    click(cx, "category Start");
+    assert!(cx.debug_bounds("button Choose folder…").is_none());
+    click(cx, "choice Chosen folder");
+    assert!(cx.debug_bounds("button Choose folder…").is_some());
+}
+
+#[gpui::test]
+fn copies_the_path_and_creates_the_menu_folder(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, Page::Settings, cx);
+    click(cx, "category Settings file");
+    click(cx, "button Copy");
+    assert!(cx.debug_bounds("button Copied").is_some());
+    let copied = cx.read_from_clipboard().and_then(|item| item.text());
+    let path = files.0.join("config/settings.toml");
+    assert_eq!(copied, Some(path.display().to_string()));
+
+    let menu = files.0.join("config/context-menu");
+    click(cx, "category Right-click menu");
+    click(cx, "button Open folder");
+    assert!(menu.is_dir());
+    assert_eq!(page(&view, cx), Page::Folder(menu));
+}
+
+#[gpui::test]
+fn narrow_page_has_the_categories_on_top(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (_view, cx) = open(&files, Page::Settings, cx);
+    for (width, on_top) in [(720., true), (1180., false)] {
+        cx.simulate_resize(gpui::size(px(width), px(600.)));
+        cx.run_until_parked();
+        let categories = cx.debug_bounds("category Icons").unwrap();
+        let preview = cx.debug_bounds("preview").unwrap();
+        assert_eq!(categories.right() > preview.left(), on_top);
+        assert!(!on_top || categories.bottom() < preview.top());
+        assert!(preview.right() < px(width));
+    }
 }
 
 #[gpui::test]
@@ -177,6 +381,7 @@ fn remembers_recent_folders_only_when_allowed(cx: &mut TestAppContext) {
     };
     assert_eq!(recent(&view, cx), 1);
     click(cx, "settings");
+    click(cx, "category Files");
     click(cx, "button Clear");
     assert_eq!(recent(&view, cx), 0);
     click(cx, "recent");
@@ -194,6 +399,20 @@ fn broken_settings_file_is_not_overwritten(cx: &mut TestAppContext) {
     click(cx, "hidden");
     assert!(view.read_with(cx, |this, _| this.settings_error.is_some()));
     assert_eq!(fs::read_to_string(&path).unwrap(), "show_hidden = tru");
+
+    click(cx, "settings");
+    assert!(cx.debug_bounds("settings error").is_some());
+    click(cx, "category Icons");
+    click(cx, "button Thin");
+    click(cx, "button Save");
+    assert!(unsaved(&view, cx));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "show_hidden = tru");
+
+    // Works once the typo is gone.
+    fs::write(&path, "show_hidden = true").unwrap();
+    click(cx, "button Save");
+    assert!(cx.debug_bounds("settings error").is_none());
+    assert_eq!(settings::load(&path).unwrap().icons.style, "Thin");
 }
 
 #[test]

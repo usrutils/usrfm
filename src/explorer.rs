@@ -12,9 +12,9 @@ use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use gpui::{
-    Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
-    MouseMoveEvent, NavigationDirection, Pixels, ScrollStrategy, Subscription,
-    UniformListScrollHandle, Window, div, prelude::*, px,
+    Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, MouseButton, MouseMoveEvent,
+    NavigationDirection, Pixels, ScrollStrategy, Subscription, UniformListScrollHandle, Window,
+    div, prelude::*, px,
 };
 
 use crate::actions::*;
@@ -23,55 +23,22 @@ use crate::folder_size::folder_size;
 use crate::frame::{frame, rounding};
 use crate::icon::{IconSet, Pack, bundled};
 use crate::input::{Input, InputEvent};
+use crate::keymap::{self, first_key};
 use crate::listing::{self, Entry};
 use crate::menu::Menu;
 use crate::paths::Paths;
 use crate::places::{Disk, Place, disks, user_folders};
 use crate::settings::{self, Settings, StartPage, View};
-use crate::settings_page::Slider;
+use crate::settings_page::{self, Slider};
 use crate::state::State;
 use crate::theme::{self, SANS, Theme};
 use crate::thumbs::Thumbs;
 
-pub fn keys() -> Vec<KeyBinding> {
-    vec![
-        KeyBinding::new("alt-left", GoBack, None),
-        KeyBinding::new("alt-right", GoForward, None),
-        KeyBinding::new("alt-up", GoUp, None),
-        KeyBinding::new("backspace", GoUp, None),
-        KeyBinding::new("f5", Refresh, None),
-        KeyBinding::new("down", SelectDown, None),
-        KeyBinding::new("up", SelectUp, None),
-        KeyBinding::new("left", SelectLeft, None),
-        KeyBinding::new("right", SelectRight, None),
-        KeyBinding::new("shift-down", ExtendDown, None),
-        KeyBinding::new("shift-up", ExtendUp, None),
-        KeyBinding::new("ctrl-a", SelectAll, None),
-        KeyBinding::new("ctrl-l", EditAddress, None),
-        KeyBinding::new("shift-f10", ShowMenu, None),
-        KeyBinding::new("ctrl-4", ShowGallery, None),
-        KeyBinding::new("ctrl-3", ShowGrid, None),
-        KeyBinding::new("ctrl-2", ShowList, None),
-        KeyBinding::new("ctrl-1", ShowDetails, None),
-        KeyBinding::new("escape", SelectNone, None),
-        KeyBinding::new("shift-right", ExtendRight, None),
-        KeyBinding::new("shift-left", ExtendLeft, None),
-        KeyBinding::new("shift-end", ExtendLast, None),
-        KeyBinding::new("shift-home", ExtendFirst, None),
-        KeyBinding::new("end", SelectLast, None),
-        KeyBinding::new("home", SelectFirst, None),
-        KeyBinding::new("enter", Open, None),
-        KeyBinding::new("ctrl-h", ToggleHidden, None),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-,"
-            } else {
-                "ctrl-,"
-            },
-            OpenSettings,
-            None,
-        ),
-    ]
+/// Binds the keys of the settings. Text fields and menus keep their own keys.
+fn bind_keys(keymap: &settings::Keymap, cx: &mut gpui::App) -> Vec<String> {
+    let mut fixed = crate::input::keys();
+    fixed.extend(crate::menu::keys());
+    keymap::apply(keymap, fixed, cx)
 }
 
 const RECENT_SHOWN: usize = 6;
@@ -105,8 +72,8 @@ pub struct Explorer {
     /// Counts up with every read, so a slow old one cannot replace a newer one.
     read: usize,
     error: Option<String>,
-    folders: Vec<Place>,
-    disks: Vec<Disk>,
+    pub folders: Vec<Place>,
+    pub disks: Vec<Disk>,
     /// Number of visible entries in the user folders.
     counts: HashMap<PathBuf, usize>,
     /// Content of folders, when the settings ask for it.
@@ -124,7 +91,7 @@ pub struct Explorer {
     menu_nodes: Vec<Node>,
     /// The path was just copied.
     copied: bool,
-    recent: Vec<PathBuf>,
+    pub recent: Vec<PathBuf>,
     state: Option<State>,
     pub paths: Option<Paths>,
     /// What the window shows. Differs from `saved` while the settings page has changes.
@@ -134,13 +101,14 @@ pub struct Explorer {
     /// Set while the settings file cannot be read or written.
     pub settings_error: Option<String>,
     problem: Option<String>,
+    pub settings_view: settings_page::View,
     pub packs: Vec<Pack>,
     pub icons: Rc<IconSet>,
     pub menu_open: bool,
     /// The click that closes the menu can also hit the button that opens it.
     pub menu_just_closed: bool,
     pub dragging: Option<Slider>,
-    pub slider_bounds: [Rc<Cell<Bounds<Pixels>>>; 3],
+    pub slider_bounds: [Rc<Cell<Bounds<Pixels>>>; Slider::COUNT],
     /// The title bar was pressed; moving the mouse now moves the window.
     moving: bool,
     scroll: UniformListScrollHandle,
@@ -160,7 +128,11 @@ impl Explorer {
             None => (Settings::default(), None),
         };
         theme::choose(&settings.appearance);
+        for problem in bind_keys(&settings.keymap, cx) {
+            eprintln!("usrfm: {problem}");
+        }
         let packs = bundled();
+        let icons = Rc::new(IconSet::new(&packs, &settings.icons));
         let mut explorer = Self {
             page: Page::Computer,
             back: Vec::new(),
@@ -191,10 +163,11 @@ impl Explorer {
             copied: false,
             recent: Vec::new(),
             state: None,
-            icons: Rc::new(IconSet::new(&packs, &settings.icons)),
+            icons: icons.clone(),
             packs,
             paths,
             saved: settings.clone(),
+            settings_view: settings_page::View::new(&settings, icons, window, cx),
             settings,
             settings_error,
             problem: None,
@@ -214,6 +187,9 @@ impl Explorer {
         explorer.show(start, cx);
         window.focus(&explorer.focus, cx);
         cx.observe_window_appearance(window, |_, _, cx| cx.notify())
+            .detach();
+        // The focused button of a page is gone when another page opens.
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx))
             .detach();
         // Picks up hand edits of the settings file and changed disks.
         cx.observe_window_activation(window, |this, window, cx| {
@@ -360,6 +336,8 @@ impl Explorer {
 
     fn open_selected(&mut self, _: &Open, _: &mut Window, cx: &mut Context<Self>) {
         let Some(entry) = self.selected_entry() else {
+            // Lets Enter press the focused button on the settings page.
+            cx.propagate();
             return;
         };
         if entry.is_dir {
@@ -528,6 +506,12 @@ impl Explorer {
         self.go(Page::Settings, cx);
     }
 
+    fn save_settings_page(&mut self, _: &SaveSettings, _: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Page::Settings && self.has_unsaved_settings() {
+            self.save_settings(cx);
+        }
+    }
+
     // Data
 
     fn open_thumbs(&mut self, cx: &mut Context<Self>) {
@@ -688,6 +672,12 @@ impl Explorer {
         if old.icons != self.settings.icons {
             self.icons = Rc::new(IconSet::new(&self.packs, &self.settings.icons));
         }
+        if old.keymap != self.settings.keymap {
+            let problems = bind_keys(&self.settings.keymap, cx);
+            if !problems.is_empty() {
+                self.report(problems.join("\n"), cx);
+            }
+        }
         if old.appearance != self.settings.appearance {
             theme::choose(&self.settings.appearance);
         }
@@ -704,6 +694,10 @@ impl Explorer {
         }
         if old.recent != self.settings.recent {
             self.load_recent();
+        }
+        self.sync_fields(cx);
+        if (&old.keymap, &old.icons) != (&self.settings.keymap, &self.settings.icons) {
+            self.sync_keymap(cx);
         }
         cx.notify();
     }
@@ -774,142 +768,167 @@ impl Render for Explorer {
             Page::Folder(_) => self.folder_page(theme, cx),
             Page::Settings => self.settings_page(theme, cx),
         };
-        let content = div()
-            .track_focus(&self.focus)
-            .on_action(cx.listener(Self::go_back))
-            .on_action(cx.listener(Self::go_forward))
-            .on_action(cx.listener(Self::go_up))
-            .on_action(cx.listener(Self::refresh))
-            .on_action(cx.listener(Self::go_to_my_pc))
-            .on_action(cx.listener(Self::open_terminal))
-            .on_action(cx.listener(Self::copy_path))
-            .on_action(cx.listener(Self::copy_relative_path))
-            .on_action(cx.listener(Self::show_menu_by_key))
-            .on_action(cx.listener(|this, _: &NewWindow, _, cx| {
-                crate::window::open_window(this.dir().map(Page::Folder), cx);
-            }))
-            .on_action(cx.listener(Self::edit_address))
-            .on_action(cx.listener(Self::select_all))
-            .on_action(cx.listener(Self::select_none))
-            .on_action(cx.listener(|this, _: &SelectUp, _, cx| this.move_cursor(0, -1, false, cx)))
-            .on_action(cx.listener(|this, _: &SelectDown, _, cx| this.move_cursor(0, 1, false, cx)))
-            .on_action(
-                cx.listener(|this, _: &SelectLeft, _, cx| this.move_cursor(-1, 0, false, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectRight, _, cx| this.move_cursor(1, 0, false, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectFirst, _, cx| this.move_cursor(0, FAR_UP, false, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectLast, _, cx| this.move_cursor(0, FAR_DOWN, false, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ExtendUp, _, cx| this.move_cursor(0, -1, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendDown, _, cx| this.move_cursor(0, 1, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendLeft, _, cx| this.move_cursor(-1, 0, true, cx)))
-            .on_action(cx.listener(|this, _: &ExtendRight, _, cx| this.move_cursor(1, 0, true, cx)))
-            .on_action(
-                cx.listener(|this, _: &ExtendFirst, _, cx| this.move_cursor(0, FAR_UP, true, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ExtendLast, _, cx| this.move_cursor(0, FAR_DOWN, true, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ShowDetails, _, cx| this.set_view(View::Details, cx)))
-            .on_action(cx.listener(|this, _: &ShowList, _, cx| this.set_view(View::List, cx)))
-            .on_action(cx.listener(|this, _: &ShowGrid, _, cx| this.set_view(View::Grid, cx)))
-            .on_action(cx.listener(|this, _: &ShowGallery, _, cx| this.set_view(View::Gallery, cx)))
-            .on_action(cx.listener(Self::open_selected))
-            .on_action(cx.listener(Self::toggle_hidden))
-            .on_action(cx.listener(Self::open_settings))
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Back),
-                cx.listener(|this, _, window, cx| this.go_back(&GoBack, window, cx)),
-            )
-            .on_mouse_down(
-                MouseButton::Navigate(NavigationDirection::Forward),
-                cx.listener(|this, _, window, cx| this.go_forward(&GoForward, window, cx)),
-            )
-            .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                if std::mem::take(&mut this.moving) && event.dragging() {
-                    window.start_window_move();
-                }
-                if this.press.is_some() {
-                    if event.dragging() {
-                        this.drag_box(event.position, cx);
-                    } else {
+        let content =
+            div()
+                .track_focus(&self.focus)
+                .on_action(cx.listener(Self::go_back))
+                .on_action(cx.listener(Self::go_forward))
+                .on_action(cx.listener(Self::go_up))
+                .on_action(cx.listener(Self::refresh))
+                .on_action(cx.listener(Self::go_to_my_pc))
+                .on_action(cx.listener(Self::open_terminal))
+                .on_action(cx.listener(Self::copy_path))
+                .on_action(cx.listener(Self::copy_relative_path))
+                .on_action(cx.listener(Self::show_menu_by_key))
+                .on_action(cx.listener(|this, _: &NewWindow, _, cx| {
+                    crate::window::open_window(this.dir().map(Page::Folder), cx);
+                }))
+                .on_action(cx.listener(Self::edit_address))
+                // Elsewhere these keys belong to the controls of the page.
+                .when(matches!(self.page, Page::Folder(_)), |content| {
+                    content
+                        .on_action(cx.listener(Self::select_all))
+                        .on_action(cx.listener(Self::select_none))
+                        .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
+                            this.move_cursor(0, -1, false, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &SelectDown, _, cx| {
+                            this.move_cursor(0, 1, false, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &SelectLeft, _, cx| {
+                            this.move_cursor(-1, 0, false, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &SelectRight, _, cx| {
+                            this.move_cursor(1, 0, false, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &SelectFirst, _, cx| {
+                            this.move_cursor(0, FAR_UP, false, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &SelectLast, _, cx| {
+                            this.move_cursor(0, FAR_DOWN, false, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &ExtendUp, _, cx| {
+                            this.move_cursor(0, -1, true, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &ExtendDown, _, cx| {
+                            this.move_cursor(0, 1, true, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &ExtendLeft, _, cx| {
+                            this.move_cursor(-1, 0, true, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &ExtendRight, _, cx| {
+                            this.move_cursor(1, 0, true, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &ExtendFirst, _, cx| {
+                            this.move_cursor(0, FAR_UP, true, cx)
+                        }))
+                        .on_action(cx.listener(|this, _: &ExtendLast, _, cx| {
+                            this.move_cursor(0, FAR_DOWN, true, cx)
+                        }))
+                })
+                .on_action(
+                    cx.listener(|this, _: &ShowDetails, _, cx| this.set_view(View::Details, cx)),
+                )
+                .on_action(cx.listener(|this, _: &ShowList, _, cx| this.set_view(View::List, cx)))
+                .on_action(cx.listener(|this, _: &ShowGrid, _, cx| this.set_view(View::Grid, cx)))
+                .on_action(
+                    cx.listener(|this, _: &ShowGallery, _, cx| this.set_view(View::Gallery, cx)),
+                )
+                .on_action(cx.listener(Self::open_selected))
+                .on_action(cx.listener(Self::toggle_hidden))
+                .on_action(cx.listener(Self::open_settings))
+                .on_action(cx.listener(Self::save_settings_page))
+                .when(self.page == Page::Settings, |content| {
+                    content.on_key_down(settings_page::move_focus)
+                })
+                .on_mouse_down(
+                    MouseButton::Navigate(NavigationDirection::Back),
+                    cx.listener(|this, _, window, cx| this.go_back(&GoBack, window, cx)),
+                )
+                .on_mouse_down(
+                    MouseButton::Navigate(NavigationDirection::Forward),
+                    cx.listener(|this, _, window, cx| this.go_forward(&GoForward, window, cx)),
+                )
+                .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
+                    if std::mem::take(&mut this.moving) && event.dragging() {
+                        window.start_window_move();
+                    }
+                    if this.press.is_some() {
+                        if event.dragging() {
+                            this.drag_box(event.position, cx);
+                        } else {
+                            // The button was released outside the window.
+                            this.release(false, window, cx);
+                        }
+                    }
+                    if this.resizing.is_some() {
+                        if event.dragging() {
+                            this.drag_edge(event.position.x, cx);
+                        } else {
+                            this.end_resize(cx);
+                        }
+                    }
+                    match this.dragging {
+                        Some(slider) if event.dragging() => {
+                            this.move_slider(slider, event.position, cx);
+                        }
                         // The button was released outside the window.
-                        this.release(false, window, cx);
+                        Some(_) => this.end_drag(cx),
+                        None => {}
                     }
-                }
-                if this.resizing.is_some() {
-                    if event.dragging() {
-                        this.drag_edge(event.position.x, cx);
-                    } else {
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
+                        this.release(!event.modifiers.modified(), window, cx);
                         this.end_resize(cx);
-                    }
-                }
-                match this.dragging {
-                    Some(slider) if event.dragging() => {
-                        this.move_slider(slider, event.position, cx);
-                    }
-                    // The button was released outside the window.
-                    Some(_) => this.end_drag(cx),
-                    None => {}
-                }
-            }))
-            .on_mouse_up(
-                MouseButton::Left,
-                cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
-                    this.release(!event.modifiers.modified(), window, cx);
-                    this.end_resize(cx);
-                    this.menu_just_closed = false;
-                    this.moving = false;
-                    this.end_drag(cx);
-                }),
-            )
-            .size_full()
-            .flex()
-            .flex_col()
-            .rounded(rounding(window))
-            .bg(theme.frame)
-            .text_color(theme.text)
-            .font_family(SANS)
-            .text_size(px(self.settings.appearance.font_size))
-            .child(self.title_bar(theme, window, cx))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .child(self.sidebar(theme, cx))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .mr(px(8.))
-                            .mb(px(8.))
-                            .flex()
-                            .flex_col()
-                            .overflow_hidden()
-                            .rounded(px(10.))
-                            .bg(theme.panel)
-                            .border_1()
-                            .border_color(theme.border)
-                            .child(page)
-                            .children(self.problem.clone().map(|text| {
-                                div()
-                                    .flex_none()
-                                    .px(px(20.))
-                                    .py(px(12.))
-                                    .border_t_1()
-                                    .border_color(theme.border)
-                                    .child(crate::widgets::problem(text, theme))
-                            }))
-                            .children(self.status_bar(theme, cx)),
-                    ),
-            )
-            .children(self.menu.as_ref().map(|(menu, _)| menu.clone()));
+                        this.menu_just_closed = false;
+                        this.moving = false;
+                        this.end_drag(cx);
+                    }),
+                )
+                .size_full()
+                .flex()
+                .flex_col()
+                .rounded(rounding(window))
+                .bg(theme.frame)
+                .text_color(theme.text)
+                .font_family(SANS)
+                .text_size(px(self.settings.appearance.font_size))
+                .child(self.title_bar(theme, window, cx))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .child(self.sidebar(theme, cx))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .mr(px(8.))
+                                .mb(px(8.))
+                                .flex()
+                                .flex_col()
+                                .overflow_hidden()
+                                .rounded(px(10.))
+                                .bg(theme.panel)
+                                .border_1()
+                                .border_color(theme.border)
+                                .child(page)
+                                .children(self.problem.clone().map(|text| {
+                                    div()
+                                        .flex_none()
+                                        .px(px(20.))
+                                        .py(px(12.))
+                                        .border_t_1()
+                                        .border_color(theme.border)
+                                        .child(crate::widgets::problem(text, theme))
+                                }))
+                                .children(self.status_bar(theme, cx)),
+                        ),
+                )
+                .children(self.menu.as_ref().map(|(menu, _)| menu.clone()));
         frame(content, theme, window)
     }
 }

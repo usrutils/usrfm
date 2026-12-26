@@ -2,131 +2,175 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 //! The settings page. Everything here can also be edited in the settings file.
+//!
+//! Changes show at once in the window, but only the Save button writes them.
+
+mod appearance;
+mod fields;
+mod icons;
+mod opening;
+mod sidebar;
+mod slider;
+
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
-    AnyElement, Context, Div, MouseButton, MouseDownEvent, PathPromptOptions, Pixels, Point,
-    SharedString, canvas, deferred, div, prelude::*, px, relative,
+    AnyElement, App, Bounds, ClipboardItem, Context, Div, Entity, FontWeight, KeyDownEvent,
+    PathPromptOptions, Pixels, Stateful, Subscription, Window, canvas, div, prelude::*, px,
 };
 
-use crate::explorer::Explorer;
-use crate::icon::{CUSTOM, Icon, Pack};
-use crate::settings::{FILL, IconSettings, SIZE, THICKNESS};
+use crate::explorer::{Explorer, Page};
+use crate::icon::{Icon, IconSet};
+use crate::keymap_page::{Changed, KeymapPage};
+use crate::settings::{Settings, View as FolderView};
 use crate::theme::Theme;
-use crate::widgets::{button, mono, page_body, problem, section, switch};
+use crate::widgets::{
+    action_button, button, code_block, keyboard, mono, segment, segments, setting, setting_label,
+    setting_row, settings_panel, switch, wide_setting,
+};
+use fields::{Field, TextField};
+pub use slider::Slider;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slider {
-    Size,
-    Thickness,
-    Fill,
+/// Below this width of the page the categories are a row on top.
+const NARROW: Pixels = px(640.);
+const CONTENT: f32 = 720.;
+
+const EXAMPLE: &str = r#"name = "Resize to 50 %"
+command = ["magick", "mogrify", "-resize", "50%", "{paths}"]
+show_for = "files"
+extensions = ["png", "jpg"]"#;
+
+macro_rules! categories {
+    ($first:ident $first_name:literal $first_icon:ident,
+     $($category:ident $name:literal $icon:ident),+ $(,)?) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+        pub enum Category { #[default] $first, $($category),+ }
+
+        impl Category {
+            pub const ALL: &[Self] = &[Self::$first, $(Self::$category),+];
+
+            fn name(self) -> &'static str {
+                match self { Self::$first => $first_name, $(Self::$category => $name),+ }
+            }
+
+            fn icon(self) -> Icon {
+                match self { Self::$first => Icon::$first_icon, $(Self::$category => Icon::$icon),+ }
+            }
+        }
+    };
 }
 
-impl Slider {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Size => "Size",
-            Self::Thickness => "Thickness",
-            Self::Fill => "Fill strength",
+categories! {
+    Appearance "Appearance" Desktop,
+    Icons "Icons" Pictures,
+    Files "Files" Folder,
+    Sidebar "Sidebar" Window,
+    Opening "Opening files" Terminal,
+    Start "Start" Home,
+    Keymap "Keymap" Text,
+    Menu "Right-click menu" Menu,
+    File "Settings file" Code,
+}
+
+/// What the page remembers while the window is open.
+pub struct View {
+    pub category: Category,
+    /// Something on this page went wrong, apart from the settings file.
+    problem: Option<String>,
+    copied: bool,
+    narrow: Rc<Cell<bool>>,
+    /// Where the pack button is, to place its list.
+    pack_button: Rc<Cell<Bounds<Pixels>>>,
+    fields: [TextField; Field::ALL.len()],
+    keymap: Entity<KeymapPage>,
+    _keymap_changes: Subscription,
+}
+
+impl View {
+    pub fn new(
+        settings: &Settings,
+        icons: Rc<IconSet>,
+        window: &mut Window,
+        cx: &mut Context<Explorer>,
+    ) -> Self {
+        let keymap = cx.new(|cx| KeymapPage::new(settings.keymap.clone(), icons, window, cx));
+        let changes = cx.subscribe(&keymap, |this, _, event: &Changed, cx| {
+            this.change(|settings| settings.keymap = event.0.clone(), cx);
+        });
+        Self {
+            category: Category::default(),
+            problem: None,
+            copied: false,
+            narrow: Rc::default(),
+            pack_button: Rc::default(),
+            fields: Field::ALL.map(|field| TextField::new(field, settings, cx)),
+            keymap,
+            _keymap_changes: changes,
         }
     }
+}
 
-    fn range(self) -> (f32, f32) {
-        match self {
-            Self::Size => SIZE,
-            Self::Thickness => THICKNESS,
-            Self::Fill => FILL,
-        }
+/// Tab and Shift+Tab walk through the controls of the page.
+pub fn move_focus(event: &KeyDownEvent, window: &mut Window, cx: &mut App) {
+    let keys = &event.keystroke;
+    if keys.key != "tab" || keys.modifiers.control || keys.modifiers.alt {
+        return;
     }
-
-    fn step(self) -> f32 {
-        match self {
-            Self::Size => 1.,
-            Self::Thickness => 0.1,
-            Self::Fill => 0.05,
-        }
+    if keys.modifiers.shift {
+        window.focus_prev(cx);
+    } else {
+        window.focus_next(cx);
     }
-
-    fn text(self, value: f32) -> String {
-        match self {
-            Self::Size => format!("{value:.0} px"),
-            Self::Thickness => format!("{value:.1} px"),
-            Self::Fill => format!("{:.0} %", value * 100.),
-        }
-    }
-
-    fn set(self, icons: &mut IconSettings, value: f32) {
-        match self {
-            Self::Size => icons.size = value,
-            Self::Thickness => icons.thickness = Some(value),
-            Self::Fill => icons.fill = Some(value),
-        }
-    }
-
-    /// The value at `part` of the track, between 0 and 1.
-    pub fn value_at(self, part: f32) -> f32 {
-        let (min, max) = self.range();
-        let value = min + part.clamp(0., 1.) * (max - min);
-        ((value / self.step()).round() * self.step()).clamp(min, max)
-    }
+    cx.stop_propagation();
 }
 
 impl Explorer {
-    pub fn move_slider(&mut self, slider: Slider, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let bounds = self.slider_bounds[slider as usize].get();
-        if bounds.size.width <= px(0.) {
-            return;
-        }
-        let value = slider.value_at((at.x - bounds.left()) / bounds.size.width);
-        self.change(|settings| slider.set(&mut settings.icons, value), cx);
+    /// Hands settings from elsewhere, like the file, to the keymap page.
+    pub fn sync_keymap(&self, cx: &mut Context<Self>) {
+        let (keymap, icons) = (self.settings.keymap.clone(), self.icons.clone());
+        let page = self.settings_view.keymap.clone();
+        page.update(cx, |page, cx| page.set(keymap, icons, cx));
     }
 
-    pub fn end_drag(&mut self, cx: &mut Context<Self>) {
-        if self.dragging.take().is_some() {
-            self.save_settings(cx);
-        }
-    }
-
-    /// Thickness and fill belong to one pack, so a new pack starts as it was drawn.
-    pub fn choose_pack(&mut self, id: &'static str, cx: &mut Context<Self>) {
-        self.menu_open = false;
-        self.change(
-            |settings| {
-                let default = IconSettings::default();
-                let icons = &mut settings.icons;
-                icons.style = if id == default.pack {
-                    default.style
-                } else {
-                    String::new()
-                };
-                icons.pack = id.into();
-                icons.thickness = None;
-                icons.fill = None;
-            },
-            cx,
-        );
-        self.save_settings(cx);
-    }
-
-    fn choose_folder(&mut self, cx: &mut Context<Self>) {
+    fn open_category(&mut self, category: Category, cx: &mut Context<Self>) {
+        self.settings_view.category = category;
+        self.settings_view.problem = None;
         self.menu_open = false;
         cx.notify();
+    }
+
+    fn settings_problem(&mut self, problem: String, cx: &mut Context<Self>) {
+        self.settings_view.problem = Some(problem);
+        cx.notify();
+    }
+
+    /// Opens the folder or file picker of the system and hands the answer to `set`.
+    fn pick(
+        &mut self,
+        folder: bool,
+        prompt: &'static str,
+        set: fn(&mut Self, PathBuf, &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) {
+        self.settings_view.problem = None;
+        cx.notify();
         let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
+            files: !folder,
+            directories: folder,
             multiple: false,
-            prompt: Some("Use as icon pack".into()),
+            prompt: Some(prompt.into()),
         });
         cx.spawn(async move |this, cx| {
             let picked = picked.await;
             this.update(cx, |this, cx| match picked {
-                Ok(Ok(Some(mut dirs))) if !dirs.is_empty() => {
-                    let dir = dirs.swap_remove(0);
-                    this.change(|settings| settings.icons.custom = Some(dir), cx);
-                    this.choose_pack(CUSTOM, cx);
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => {
+                    set(this, paths.swap_remove(0), cx);
                 }
                 Ok(Err(error)) => {
-                    this.settings_error = Some(format!("Cannot open the folder picker: {error}"));
-                    cx.notify();
+                    this.settings_problem(format!("Cannot open the picker: {error}"), cx);
                 }
                 _ => {}
             })
@@ -135,402 +179,463 @@ impl Explorer {
         .detach();
     }
 
-    pub fn settings_page(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
-        let icons = &self.settings.icons;
-        let pack = self.packs.iter().find(|pack| pack.id == icons.pack);
+    fn copy_settings_path(&mut self, cx: &mut Context<Self>) {
+        let Some(paths) = &self.paths else { return };
+        let path = paths.settings.display().to_string();
+        cx.write_to_clipboard(ClipboardItem::new_string(path));
+        self.settings_view.copied = true;
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            this.update(cx, |this, cx| {
+                this.settings_view.copied = false;
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
 
-        let mut controls = group(theme).child(row("Pack", self.pack_menu(theme, cx), theme));
-        if let Some(pack) = pack.filter(|pack| pack.styles.len() > 1) {
-            controls = controls.child(row("Style", self.styles(pack, theme, cx), theme));
-        }
-        controls = controls.child(self.slider(Slider::Size, self.icons.size, theme, cx));
-        if let Some(value) = self.icons.thickness {
-            let value = icons.thickness.unwrap_or(value);
-            controls = controls.child(self.slider(Slider::Thickness, value, theme, cx));
-        }
-        if let Some(value) = self.icons.fill {
-            let value = icons.fill.unwrap_or(value);
-            controls = controls.child(self.slider(Slider::Fill, value, theme, cx));
-        }
-        let credit = match pack {
-            Some(pack) => format!("{} by {}, {}", pack.name, pack.author, pack.license),
-            None => icons
-                .custom
-                .as_ref()
-                .map(|dir| dir.display().to_string())
-                .unwrap_or_default(),
+    fn edit_settings_file(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.paths.as_ref().map(|paths| paths.settings.clone()) else {
+            return;
         };
-        let changed = icons.thickness.is_some() || icons.fill.is_some();
-        let footer = div()
-            .min_h(px(32.))
+        if !path.exists() {
+            self.save_settings(cx);
+        }
+        // Still missing when saving failed. The bar shows why.
+        if path.exists() {
+            cx.open_with_system(&path);
+        }
+    }
+
+    fn open_menu_folder(&mut self, cx: &mut Context<Self>) {
+        let Some(dir) = self.paths.as_ref().map(|paths| paths.context_menu.clone()) else {
+            return;
+        };
+        match crate::custom_menu::write_defaults(&dir) {
+            Ok(()) => self.go(Page::Folder(dir), cx),
+            Err(error) => {
+                let problem = format!("Cannot create {}: {error}", dir.display());
+                self.settings_problem(problem, cx);
+            }
+        }
+    }
+
+    pub fn settings_page(&self, theme: Theme, cx: &mut Context<Self>) -> AnyElement {
+        let open = self.settings_view.category;
+        let narrow = self.settings_view.narrow.get();
+        let rows = match open {
+            Category::Icons => self.icon_settings(narrow, theme, cx),
+            Category::Files => self.file_settings(narrow, theme, cx),
+            Category::Appearance => self.appearance_settings(narrow, theme, cx),
+            Category::Sidebar => self.sidebar_settings(narrow, theme, cx),
+            Category::Opening => self.opening_settings(narrow, theme, cx),
+            Category::Start => self.start_settings(narrow, theme, cx),
+            // Has its own heading and scrolling.
+            Category::Keymap => Vec::new(),
+            Category::Menu => self.menu_settings(narrow, theme, cx),
+            Category::File => self.settings_file(theme, cx),
+        };
+        let content = div()
+            .w_full()
+            .max_w(px(CONTENT))
             .flex()
-            .items_center()
-            .justify_between()
-            .text_color(theme.muted)
-            .child(credit)
-            .when(changed, |footer| {
-                footer.child(button("Reset to original", theme).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        let reset = |settings: &mut crate::settings::Settings| {
-                            settings.icons.thickness = None;
-                            settings.icons.fill = None;
-                        };
-                        this.change(reset, cx);
-                        this.save_settings(cx);
-                    },
-                )))
-            });
-        let look = div()
+            .flex_none()
+            .flex_col()
+            .gap(px(16.))
+            .child(
+                mono(open.name())
+                    .text_size(px(18.))
+                    .line_height(px(24.))
+                    .font_weight(FontWeight::BOLD),
+            )
+            .children(rows)
+            .children(
+                self.settings_view
+                    .problem
+                    .clone()
+                    .map(|problem| crate::widgets::problem(problem, theme)),
+            );
+        let body = div()
+            // Each category keeps its own scroll position.
+            .id(("settings body", open as usize))
+            .flex_1()
+            .min_w_0()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p(px(if narrow { 20. } else { 24. }))
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .child(self.preview(theme))
-            .child(controls)
-            .children(self.icons.error.clone().map(|error| problem(error, theme)))
-            .child(footer);
-
-        page_body("settings page")
-            .children(
-                self.settings_error.clone().map(|error| {
-                    problem(format!("The settings file has a problem:\n{error}"), theme)
-                }),
+            .child(content);
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(self.measure(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .when(narrow, |page| page.flex_col())
+                    .child(self.categories(narrow, theme, cx))
+                    .child(if open == Category::Keymap {
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(self.settings_view.keymap.clone())
+                            .into_any_element()
+                    } else {
+                        body.into_any_element()
+                    }),
             )
-            .child(section("Icons", look))
-            .child(section("Files", self.general(theme, cx)))
+            .child(self.save_bar(narrow, theme, cx))
             .into_any_element()
     }
 
-    /// The chosen icons in the sizes and colors they have in the app.
-    fn preview(&self, theme: Theme) -> impl IntoElement + use<> {
-        let icons = [
-            Icon::Folder,
-            Icon::Documents,
-            Icon::Pictures,
-            Icon::Music,
-            Icon::Videos,
-            Icon::Archive,
-            Icon::Disk,
-            Icon::Usb,
-        ];
-        div()
-            .h(px(112.))
-            .px(px(28.))
-            .flex()
-            .items_center()
-            .justify_between()
-            .rounded(px(12.))
-            .bg(theme.frame)
-            .children(icons.map(|icon| self.icons.draw(icon, 36., theme.of_icon(icon))))
-    }
-
-    fn styles(
-        &self,
-        pack: &Pack,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let current = &pack.style(&self.settings.icons.style).name;
-        let mut styles = div().flex().flex_wrap().gap(px(8.));
-        for style in &pack.styles {
-            let name = style.name.clone();
-            let selected = style.name == *current;
-            let color = if selected { theme.accent } else { theme.text };
-            styles = styles.child(
-                div()
-                    .debug_selector(|| format!("button {}", style.name))
-                    .id(SharedString::from(style.name.clone()))
-                    .min_w(px(84.))
-                    .h(px(76.))
-                    .px(px(8.))
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(8.))
-                    .rounded(px(8.))
-                    .border_2()
-                    .cursor_pointer()
-                    .map(|tile| {
-                        if selected {
-                            tile.bg(theme.panel).border_color(theme.accent)
-                        } else {
-                            tile.bg(theme.hover)
-                                .border_color(theme.hover)
-                                .text_color(theme.muted)
-                                .hover(|tile| tile.border_color(theme.track))
-                        }
-                    })
-                    .children(style.draw(Icon::Folder, 26., color))
-                    .child(div().text_size(px(12.)).child(style.name.clone()))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.change(|settings| settings.icons.style = name.clone(), cx);
-                        this.save_settings(cx);
-                    })),
-            );
-        }
-        styles
-    }
-
-    fn general(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        let recent = div()
-            .flex()
-            .items_center()
-            .gap(px(16.))
-            .child(
-                switch("recent", self.settings.recent, theme).on_click(cx.listener(
-                    |this, _, _, cx| {
-                        this.change(|settings| settings.recent = !settings.recent, cx);
-                        this.save_settings(cx);
-                    },
-                )),
-            )
-            .child(
-                button("Clear", theme)
-                    .on_click(cx.listener(|this, _, _, cx| this.clear_recent(cx))),
-            );
-        let hidden = switch("show hidden", self.settings.show_hidden, theme).on_click(cx.listener(
-            |this, _, _, cx| {
-                this.change(|settings| settings.show_hidden = !settings.show_hidden, cx);
-                this.save_settings(cx);
+    /// The sidebar takes part of the window, so the page measures itself.
+    fn measure(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let narrow = self.settings_view.narrow.clone();
+        let this = cx.weak_entity();
+        canvas(
+            move |area, _, cx| {
+                let now = area.size.width < NARROW;
+                if narrow.replace(now) != now {
+                    cx.defer(move |cx| {
+                        this.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
             },
-        ));
-        let file = self.paths.as_ref().map(|paths| {
-            let path = paths.settings.clone();
-            let shown = path.display().to_string();
-            let line = div()
-                .flex()
-                .items_center()
-                .gap(px(16.))
-                .child(
-                    mono(shown)
-                        .min_w_0()
-                        .truncate()
-                        .text_size(px(12.))
-                        .text_color(theme.muted),
-                )
-                .when(path.exists(), |line| {
-                    line.child(
-                        button("Edit", theme)
-                            .on_click(cx.listener(move |_, _, _, cx| cx.open_with_system(&path))),
-                    )
-                });
-            row("Settings file", line, theme)
-        });
-        group(theme)
-            .child(row("Show hidden files", hidden, theme))
-            .child(row("Remember recent folders", recent, theme))
-            .children(file)
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
     }
 
-    fn pack_menu(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let id = self.settings.icons.pack.as_str();
-        let name = match self.packs.iter().find(|pack| pack.id == id) {
-            Some(pack) => pack.name.clone(),
-            None if id == CUSTOM => "Your own".into(),
-            None => id.to_string(),
+    fn categories(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Stateful<Div> {
+        let mut list = div()
+            .id("categories")
+            .flex_none()
+            .flex()
+            .border_color(theme.border);
+        list = if narrow {
+            list.flex_wrap()
+                .px(px(12.))
+                .py(px(8.))
+                .gap(px(2.))
+                .border_b_1()
+                .text_size(px(12.))
+        } else {
+            // Larger text needs more room.
+            let extra = (self.settings.appearance.font_size - 13.).max(0.) * 11.;
+            list.w(px(180. + extra))
+                .px(px(8.))
+                .py(px(20.))
+                .flex_col()
+                .gap(px(2.))
+                .overflow_y_scroll()
+                .border_r_1()
         };
-        div()
-            .relative()
-            .w(px(320.))
-            .child(
+        for &category in Category::ALL {
+            let open = self.settings_view.category == category;
+            let color = if open { theme.accent } else { theme.muted };
+            let item = div()
+                .id(category.name())
+                .debug_selector(|| format!("category {}", category.name()))
+                .h(px(if narrow { 28. } else { 34. }))
+                .px(px(8.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(10.))
+                .rounded(px(8.))
+                .cursor_pointer()
+                .map(|item| {
+                    if open {
+                        item.bg(theme.hover)
+                    } else {
+                        item.bg(theme.panel)
+                            .text_color(theme.muted)
+                            .hover(|item| item.bg(theme.raised).text_color(theme.text))
+                    }
+                })
+                .when(!narrow, |item| {
+                    // As wide as the largest icon size, so the names stay in place.
+                    item.child(
+                        div()
+                            .w(px(26.))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .child(self.icons.draw(category.icon(), 16., color)),
+                    )
+                })
+                .child(div().min_w_0().truncate().child(category.name()))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_category(category, cx)));
+            list = list.child(keyboard(item, theme));
+        }
+        list
+    }
+
+    fn save_bar(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Div {
+        let changed = self.has_unsaved_settings();
+        let state = match &self.settings_error {
+            Some(error) => div()
+                .id("settings error")
+                .debug_selector(|| "settings error".into())
+                .max_h(px(160.))
+                .overflow_y_scroll()
+                .flex()
+                .flex_col()
+                .gap(px(6.))
+                .text_color(theme.danger)
+                .child("The settings file has a problem")
+                .child(
+                    mono(error.trim_end().to_string())
+                        .text_size(px(12.))
+                        .line_height(px(17.)),
+                )
+                .into_any_element(),
+            None => {
+                let (text, color) = if changed {
+                    ("Unsaved changes", theme.accent)
+                } else {
+                    ("Saved", theme.track)
+                };
                 div()
-                    .id("pack menu")
-                    .debug_selector(|| "pack menu".into())
-                    .h(px(38.))
-                    .px(px(14.))
                     .flex()
                     .items_center()
-                    .justify_between()
-                    .rounded(px(8.))
-                    .bg(theme.hover)
-                    .cursor_pointer()
-                    .hover(|button| button.bg(theme.track))
-                    .child(name)
-                    .child(
-                        self.icons
-                            .draw(Icon::Chevron, 14., theme.muted)
-                            .with_transformation(gpui::Transformation::rotate(gpui::percentage(
-                                0.25,
-                            ))),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.menu_open = !this.menu_just_closed;
-                        cx.notify();
-                    })),
-            )
-            .when(self.menu_open, |menu| {
-                menu.child(deferred(self.pack_list(theme, cx)).with_priority(1))
-            })
-    }
-
-    fn pack_list(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement {
-        let current = self.settings.icons.pack.as_str();
-        let sample = [Icon::Folder, Icon::Documents, Icon::Pictures, Icon::Music];
-        let item = |id: SharedString, name: SharedString, selected: bool| {
-            div()
-                .debug_selector(|| format!("pack {id}"))
-                .id(id)
-                .h(px(38.))
-                .flex_none()
-                .px(px(12.))
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .rounded(px(7.))
-                .cursor_pointer()
-                .hover(|item| item.bg(theme.hover))
-                .when(selected, |item| item.text_color(theme.accent))
-                .child(div().flex_1().min_w_0().truncate().child(name))
+                    .gap(px(10.))
+                    .when(!changed, |state| state.text_color(theme.muted))
+                    .child(div().size(px(8.)).flex_none().bg(color))
+                    .child(text)
+                    .into_any_element()
+            }
         };
-        let mut list = div()
-            .id("packs")
-            .max_h(px(342.))
-            .flex()
-            .flex_col()
-            .overflow_y_scroll();
-        for pack in &self.packs {
-            let id = pack.id;
-            let default = IconSettings::default();
-            let style = pack.style(if id == default.pack {
-                &default.style
-            } else {
-                ""
-            });
-            let color = if id == current {
-                theme.accent
-            } else {
-                theme.muted
-            };
-            list = list.child(
-                item(id.into(), pack.name.clone().into(), id == current)
-                    .children(
-                        sample
-                            .map(|icon| style.draw(icon, 18., color))
-                            .into_iter()
-                            .flatten(),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| this.choose_pack(id, cx))),
-            );
-        }
+        let discard = action_button("Discard", false, changed, theme);
+        let save = action_button("Save", true, changed, theme);
         div()
-            .absolute()
-            .top(px(44.))
-            .left_0()
-            .w_full()
-            .p(px(6.))
-            .flex()
-            .flex_col()
-            .occlude()
-            .rounded(px(12.))
-            .bg(theme.raised)
-            .border_1()
-            .border_color(theme.border)
-            .shadow_lg()
-            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                this.menu_open = false;
-                this.menu_just_closed = true;
-                cx.notify();
-            }))
-            .child(list)
-            // Outside the scrolling list, so it is always visible.
-            .child(div().h(px(1.)).flex_none().my(px(6.)).bg(theme.border))
-            .child(
-                item(CUSTOM.into(), "Add your own…".into(), current == CUSTOM)
-                    .on_click(cx.listener(|this, _, _, cx| this.choose_folder(cx))),
-            )
-    }
-
-    fn slider(
-        &self,
-        slider: Slider,
-        value: f32,
-        theme: Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let (min, max) = slider.range();
-        let part = ((value - min) / (max - min)).clamp(0., 1.);
-        let bounds = self.slider_bounds[slider as usize].clone();
-        let track = div()
-            .id(slider.name())
-            .debug_selector(|| slider.name().into())
-            .relative()
-            .w(px(260.))
-            .h(px(24.))
+            .flex_none()
+            .min_h(px(60.))
+            .px(px(if narrow { 20. } else { 24. }))
+            .py(px(13.))
             .flex()
             .items_center()
-            .cursor_pointer()
+            .gap(px(24.))
+            .border_t_1()
+            .border_color(theme.border)
+            .child(div().flex_1().min_w_0().child(state))
             .child(
-                canvas(move |area, _, _| bounds.set(area), |_, _, _, _| {})
-                    .absolute()
-                    .size_full(),
+                div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(8.))
+                    .child(discard.when(changed, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.discard_settings(cx)))
+                    }))
+                    .child(save.when(changed, |button| {
+                        button.on_click(cx.listener(|this, _, _, cx| this.save_settings(cx)))
+                    })),
+            )
+    }
+
+    fn toggle(
+        &self,
+        id: &'static str,
+        field: fn(&mut Settings) -> &mut bool,
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let on = *field(&mut self.settings.clone());
+        keyboard(switch(id, on, theme), theme).on_click(cx.listener(move |this, _, _, cx| {
+            this.change(|settings| *field(settings) = !on, cx);
+        }))
+    }
+
+    /// Place for the shortcuts. The page gives it the heading, the width and the scrolling.
+    /// Lets the user choose one of a few values.
+    fn choice<T: Copy + PartialEq + 'static>(
+        &self,
+        options: &[(&'static str, T)],
+        current: T,
+        set: fn(&mut Settings, T),
+        theme: Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        segments(theme).children(options.iter().map(|&(name, value)| {
+            segment(name, value == current, theme).on_click(cx.listener(move |this, _, _, cx| {
+                this.change(|settings| set(settings, value), cx);
+            }))
+        }))
+    }
+
+    fn file_settings(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let hidden_keys = if cfg!(target_os = "macos") {
+            "Files that are normally out of sight"
+        } else {
+            "Files that are normally out of sight. Ctrl+H switches this in any folder."
+        };
+        // Without the setting the list is empty, but old folders can still be stored.
+        let can_clear = !self.settings.recent || !self.recent.is_empty();
+        let clear = action_button("Clear", false, can_clear, theme).when(can_clear, |button| {
+            button.on_click(cx.listener(|this, _, _, cx| this.clear_recent(cx)))
+        });
+        let views = self.choice(
+            &[
+                ("Details", FolderView::Details),
+                ("List", FolderView::List),
+                ("Grid", FolderView::Grid),
+                ("Gallery", FolderView::Gallery),
+            ],
+            self.settings.view,
+            |settings, view| settings.view = view,
+            theme,
+            cx,
+        );
+        let rows = vec![
+            wide_setting("View", "How folders are shown", views, narrow, theme).into_any_element(),
+            setting("Show hidden files", hidden_keys, theme)
+                .child(self.toggle("show hidden", |s| &mut s.show_hidden, theme, cx))
+                .into_any_element(),
+            setting(
+                "Calculate folder sizes",
+                "Adds up everything inside a folder. Big folders take a while, but this runs in \
+                 the background.",
+                theme,
+            )
+            .child(self.toggle("folder sizes", |s| &mut s.folder_sizes, theme, cx))
+            .into_any_element(),
+            setting(
+                "Remember recent folders",
+                "Shown on the My PC page. Clear removes them right away.",
+                theme,
             )
             .child(
                 div()
-                    .w_full()
-                    .h(px(4.))
-                    .rounded_full()
-                    .bg(theme.track)
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(clear)
+                    .child(self.toggle("recent", |s| &mut s.recent, theme, cx)),
+            )
+            .into_any_element(),
+        ];
+        vec![settings_panel(rows, theme).into_any_element()]
+    }
+
+    fn menu_settings(&self, narrow: bool, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let block = || div().p(px(16.)).flex().flex_col().gap(px(12.));
+        let dir = self.paths.as_ref().map(|paths| {
+            code_block(paths.context_menu.display().to_string(), theme).into_any_element()
+        });
+        let folder = block()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(24.))
+                    .child(setting_label(
+                        "Your own entries",
+                        "Every .toml file in this folder is an entry, every folder a submenu. The names of the \
+                         files set the order.",
+                        theme.muted,
+                    ))
                     .child(
-                        div()
-                            .h_full()
-                            .w(relative(part))
-                            .rounded_full()
-                            .bg(theme.accent),
+                        keyboard(button("Open folder", theme), theme)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_menu_folder(cx))),
                     ),
             )
-            .child(
-                div()
-                    .absolute()
-                    .left(relative(part))
-                    .ml(px(-8.))
-                    .size(px(16.))
-                    .rounded_full()
-                    .bg(theme.text)
-                    .border_2()
-                    .border_color(theme.panel),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                    this.dragging = Some(slider);
-                    this.move_slider(slider, event.position, cx);
-                }),
-            );
-        let text = div().text_color(theme.muted).child(slider.text(value));
-        row(
-            slider.name(),
+            .children(dir);
+
+        let words = [
+            ("{path}", "The first selected item"),
+            ("{paths}", "All selected items, each as its own argument"),
+            ("{dir}", "The folder that is open"),
+        ];
+        let words = words.map(|(word, meaning)| {
             div()
                 .flex()
-                .items_center()
                 .gap(px(16.))
-                .child(track)
-                .child(text),
-            theme,
-        )
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .child(mono(word).w(px(64.)).flex_none())
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_color(theme.muted)
+                        .child(meaning),
+                )
+        });
+        let example = block()
+            .child(setting_label(
+                "Example",
+                "A file called resize.toml. show_for and extensions are optional and limit where \
+                 the entry shows up.",
+                theme.muted,
+            ))
+            .child(code_block(EXAMPLE, theme).when(narrow, |code| code.text_size(px(11.))))
+            .child(div().flex().flex_col().gap(px(6.)).children(words));
+        let rows = vec![folder.into_any_element(), example.into_any_element()];
+        vec![settings_panel(rows, theme).into_any_element()]
     }
-}
 
-fn group(theme: Theme) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(12.))
-        .p(px(20.))
-        .rounded(px(12.))
-        .bg(theme.raised)
-}
-
-fn row(name: &'static str, control: impl IntoElement, theme: Theme) -> Div {
-    div()
-        .flex()
-        .items_center()
-        .min_h(px(34.))
-        .child(
-            div()
-                .w(px(150.))
-                .flex_none()
-                .text_color(theme.muted)
-                .child(name),
-        )
-        .child(div().flex_1().min_w_0().child(control))
+    fn settings_file(&self, theme: Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(paths) = &self.paths else {
+            let text = "This system has no folder for settings, so they cannot be saved.";
+            return vec![crate::widgets::problem(text.into(), theme).into_any_element()];
+        };
+        let copy = if self.settings_view.copied {
+            "Copied"
+        } else {
+            "Copy"
+        };
+        let buttons = div()
+            .flex()
+            .flex_none()
+            .gap(px(8.))
+            .child(
+                keyboard(button(copy, theme).w(px(76.)), theme)
+                    .on_click(cx.listener(|this, _, _, cx| this.copy_settings_path(cx))),
+            )
+            .child(
+                keyboard(button("Edit", theme).w(px(76.)), theme)
+                    .on_click(cx.listener(|this, _, _, cx| this.edit_settings_file(cx))),
+            );
+        let location = div()
+            .p(px(16.))
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(24.))
+                    .child(setting_label(
+                        "Location",
+                        "Everything on this page is stored here",
+                        theme.muted,
+                    ))
+                    .child(buttons),
+            )
+            .child(code_block(paths.settings.display().to_string(), theme));
+        let hand = setting_row().child(setting_label(
+            "Editing by hand",
+            "usrfm reads the file again when its window gets focus. Your comments stay when you \
+             save here.",
+            theme.muted,
+        ));
+        let rows = vec![location.into_any_element(), hand.into_any_element()];
+        vec![settings_panel(rows, theme).into_any_element()]
+    }
 }

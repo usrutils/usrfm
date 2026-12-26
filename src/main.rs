@@ -11,6 +11,8 @@ mod format;
 mod frame;
 mod icon;
 mod input;
+mod keymap;
+mod keymap_page;
 mod launch;
 mod listing;
 mod menu;
@@ -37,10 +39,6 @@ fn main() {
     };
 
     gpui_platform::application().run(move |cx: &mut App| {
-        cx.bind_keys(explorer::keys());
-        // Later bindings win, so keys that a text field uses stay in the field.
-        cx.bind_keys(input::keys());
-        cx.bind_keys(menu::keys());
         if let Err(error) = theme::load_fonts(cx) {
             eprintln!("usrfm: cannot load the fonts: {error:#}");
         }

@@ -3,7 +3,10 @@
 
 //! Small parts that several pages use.
 
-use gpui::{Div, FontWeight, MouseButton, Rgba, SharedString, Stateful, div, prelude::*, px};
+use gpui::{
+    AnyElement, BoxShadow, Div, FontWeight, MouseButton, Rgba, SharedString, Stateful, div,
+    prelude::*, px, relative,
+};
 
 use crate::theme::{MONO, Theme};
 
@@ -105,6 +108,7 @@ pub fn button(name: impl Into<SharedString>, theme: Theme) -> Stateful<Div> {
         .flex()
         .flex_none()
         .items_center()
+        .justify_center()
         .rounded(px(8.))
         .bg(theme.hover)
         .cursor_pointer()
@@ -112,10 +116,11 @@ pub fn button(name: impl Into<SharedString>, theme: Theme) -> Stateful<Div> {
         .child(name)
 }
 
-pub fn switch(id: &'static str, on: bool, theme: Theme) -> Stateful<Div> {
+pub fn switch(id: impl Into<SharedString>, on: bool, theme: Theme) -> Stateful<Div> {
+    let id = id.into();
     div()
+        .debug_selector(|| id.to_string())
         .id(id)
-        .debug_selector(|| id.into())
         .w(px(40.))
         .h(px(22.))
         .flex_none()
@@ -151,4 +156,165 @@ pub fn window_glyph(path: &str, color: Rgba) -> gpui::Svg {
         .data(svg.as_bytes())
         .size(px(12.))
         .text_color(color)
+}
+
+/// A button that can be the main one of its page, and can be off.
+pub fn action_button(
+    name: &'static str,
+    primary: bool,
+    enabled: bool,
+    theme: Theme,
+) -> Stateful<Div> {
+    let (fill, hover, text) = match (enabled, primary) {
+        (true, true) => (theme.accent, theme.accent.alpha(0.85), theme.panel),
+        (true, false) => (theme.hover, theme.track, theme.text),
+        (false, _) => (theme.raised, theme.raised, theme.muted.alpha(0.55)),
+    };
+    div()
+        .id(name)
+        .debug_selector(|| format!("button {name}"))
+        .h(px(32.))
+        .min_w(px(76.))
+        .px(px(14.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(8.))
+        .bg(fill)
+        .text_color(text)
+        .when(primary, |button| button.font_weight(FontWeight::BOLD))
+        .when(enabled, |button| {
+            keyboard(button, theme)
+                .cursor_pointer()
+                .hover(|button| button.bg(hover))
+        })
+        .child(name)
+}
+
+/// Makes a control reachable with Tab. It needs a background, the ring is drawn below it.
+pub fn keyboard(control: Stateful<Div>, theme: Theme) -> Stateful<Div> {
+    let ring = BoxShadow::new(px(0.), px(0.), theme.text.into()).spread_radius(px(2.));
+    control
+        .tab_index(0)
+        .focus_visible(|control| control.shadow(vec![ring]))
+}
+
+/// Settings that belong together, with a line between the rows.
+pub fn settings_panel(rows: Vec<AnyElement>, theme: Theme) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .flex_col()
+        .rounded(px(12.))
+        .bg(theme.raised)
+        .children(rows.into_iter().enumerate().map(|(ix, row)| {
+            div()
+                .when(ix > 0, |row| row.border_t_1().border_color(theme.border))
+                .child(row)
+        }))
+}
+
+/// The name of a setting and a short note. Add the control as a child.
+pub fn setting(title: &'static str, note: impl Into<SharedString>, theme: Theme) -> Div {
+    setting_row().child(setting_label(title, note, theme.muted))
+}
+
+pub fn setting_row() -> Div {
+    div()
+        .min_h(px(56.))
+        .px(px(16.))
+        .py(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(24.))
+}
+
+pub fn setting_label(title: &'static str, note: impl Into<SharedString>, color: Rgba) -> Div {
+    div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(3.))
+        .line_height(relative(1.35))
+        .child(title)
+        .child(
+            div()
+                .text_size(px(12.))
+                .text_color(color)
+                .child(note.into()),
+        )
+}
+
+/// Like `setting`, but the control goes below the text when there is little room.
+pub fn wide_setting(
+    title: &'static str,
+    note: impl Into<SharedString>,
+    control: impl IntoElement,
+    narrow: bool,
+    theme: Theme,
+) -> Div {
+    let label = setting_label(title, note, theme.muted);
+    if narrow {
+        setting_row()
+            .flex_col()
+            .items_start()
+            .gap(px(10.))
+            .child(label.flex_none().w_full())
+            .child(control)
+    } else {
+        setting_row().child(label).child(control)
+    }
+}
+
+/// Holds the `segment`s of one choice.
+pub fn segments(theme: Theme) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .p(px(3.))
+        .gap(px(2.))
+        .rounded(px(8.))
+        .bg(theme.panel)
+        .border_1()
+        .border_color(theme.border)
+}
+
+pub fn segment(name: &'static str, chosen: bool, theme: Theme) -> Stateful<Div> {
+    let segment = div()
+        .id(name)
+        .debug_selector(|| format!("choice {name}"))
+        .h(px(26.))
+        .px(px(12.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .rounded(px(5.))
+        .cursor_pointer()
+        .map(|segment| {
+            if chosen {
+                segment.bg(theme.selected)
+            } else {
+                segment
+                    .bg(theme.panel)
+                    .text_color(theme.muted)
+                    .hover(|segment| segment.bg(theme.hover).text_color(theme.text))
+            }
+        })
+        .child(name);
+    keyboard(segment, theme)
+}
+
+/// Text from a file, line by line.
+pub fn code_block(text: impl Into<SharedString>, theme: Theme) -> Div {
+    mono(text)
+        .px(px(14.))
+        .py(px(10.))
+        .rounded(px(8.))
+        .bg(theme.frame)
+        .border_1()
+        .border_color(theme.border)
+        .text_size(px(12.))
+        .line_height(px(20.))
 }
