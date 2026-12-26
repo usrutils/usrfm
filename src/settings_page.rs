@@ -12,6 +12,7 @@ mod icons;
 pub mod menu_editor;
 mod opening;
 mod sidebar;
+mod sidebar_editor;
 mod slider;
 mod types;
 
@@ -100,6 +101,7 @@ pub struct View {
     _keymap_changes: Subscription,
     pub menu: Entity<MenuEditor>,
     _menu_changes: Subscription,
+    sidebar: sidebar_editor::State,
 }
 
 impl View {
@@ -143,6 +145,7 @@ impl View {
             _keymap_changes: changes,
             menu,
             _menu_changes: menu_changes,
+            sidebar: sidebar_editor::State::new(cx),
         }
     }
 }
@@ -309,6 +312,9 @@ impl Explorer {
             .flex_col()
             .when(open == Category::Menu, |body| {
                 body.track_scroll(&self.settings_view.menu.read(cx).scroll)
+            })
+            .when(open == Category::Sidebar, |body| {
+                body.track_scroll(&self.settings_view.sidebar.scroll)
             })
             .child(fade_in(content, ("category", open as usize)));
         div()

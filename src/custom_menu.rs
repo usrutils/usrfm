@@ -140,6 +140,15 @@ icon = "lock"
 "#,
     ),
     (
+        "27-add-to-sidebar.toml",
+        r#"# Adds the folder to the sidebar, below My PC.
+name = "Add to sidebar"
+action = "add-to-sidebar"
+icon = "menu"
+show_for = "folders"
+"#,
+    ),
+    (
         "30-separator.toml",
         "# A line between two groups. Lines without a neighbor are not shown.\naction = \"separator\"\n",
     ),
@@ -293,15 +302,18 @@ icon = "info"
 
 /// Changes when there are new standard entries. The number is kept in the menu folder, so
 /// everyone gets them once and can delete them for good.
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 const VERSION_FILE: &str = ".version";
 /// The version that brought an entry, by the number of its file.
-const NEW_ENTRIES: &[(u32, &[&str])] = &[(
-    2,
-    &[
-        "05", "07", "12", "25", "32", "34", "36", "38", "62", "64", "66", "77", "85", "90",
-    ],
-)];
+const NEW_ENTRIES: &[(u32, &[&str])] = &[
+    (
+        2,
+        &[
+            "05", "07", "12", "25", "32", "34", "36", "38", "62", "64", "66", "77", "85", "90",
+        ],
+    ),
+    (3, &["27"]),
+];
 
 macro_rules! built_ins {
     ($($action:ident => $name:literal),+ $(,)?) => {
@@ -351,6 +363,7 @@ built_ins! {
     NewSpreadsheet => "new-spreadsheet",
     NewPresentation => "new-presentation",
     Properties => "properties",
+    AddToSidebar => "add-to-sidebar",
     Separator => "separator",
 }
 

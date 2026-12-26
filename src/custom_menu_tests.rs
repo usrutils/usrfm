@@ -120,6 +120,7 @@ fn standard_menu_fits_the_selection() {
         ]
     );
     assert_eq!(files.shown(&nodes, &["sub"])[2], "Open in new window");
+    assert_eq!(files.shown(&nodes, &["sub"])[5], "Add to sidebar");
     assert_eq!(
         files.shown(&nodes, &[]),
         [
@@ -134,6 +135,7 @@ fn standard_menu_fits_the_selection() {
             "Open in new window",
             "Open in terminal",
             "Open as root",
+            "Add to sidebar",
             "--",
             "Paste (off)",
             "--",

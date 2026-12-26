@@ -229,6 +229,26 @@ pub fn action_button(
         .child(name)
 }
 
+/// For something that cannot be undone, beside a button that does nothing.
+pub fn danger_button(name: &'static str, theme: Theme) -> Stateful<Div> {
+    let button = div()
+        .id(name)
+        .debug_selector(|| format!("button {name}"))
+        .h(px(32.))
+        .px(px(14.))
+        .flex()
+        .flex_none()
+        .items_center()
+        .rounded(px(8.))
+        .bg(theme.danger)
+        .text_color(theme.panel)
+        .font_weight(FontWeight::BOLD)
+        .cursor_pointer()
+        .hover(|button| button.bg(theme.danger.alpha(0.85)))
+        .child(name);
+    keyboard(button, theme)
+}
+
 /// Makes a control reachable with Tab. It needs a background, the ring is drawn below it.
 pub fn keyboard(control: Stateful<Div>, theme: Theme) -> Stateful<Div> {
     let ring = BoxShadow::new(px(0.), px(0.), theme.text.into()).spread_radius(px(2.));

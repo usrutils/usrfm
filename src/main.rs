@@ -35,6 +35,7 @@ mod report;
 mod root;
 mod settings;
 mod settings_page;
+mod sidebar_files;
 mod state;
 mod theme;
 mod thumbs;

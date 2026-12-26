@@ -46,6 +46,11 @@ pub fn choose(look: &Appearance) {
     CHOICE.set((look.theme, accent));
 }
 
+/// Names of the colors that a user can give to something.
+pub const COLORS: [&str; 7] = [
+    "accent", "blue", "violet", "pink", "red", "orange", "yellow",
+];
+
 #[derive(Clone, Copy)]
 pub struct Theme {
     pub dark: bool,
@@ -156,6 +161,20 @@ impl Theme {
             Token::Name => self.blue,
             Token::Type => self.yellow,
         }
+    }
+
+    /// A color by its name in files.
+    pub fn named(&self, name: &str) -> Option<Rgba> {
+        Some(match name {
+            "accent" => self.accent,
+            "blue" => self.blue,
+            "violet" => self.violet,
+            "pink" => self.pink,
+            "red" => self.danger,
+            "orange" => self.orange,
+            "yellow" => self.yellow,
+            _ => return None,
+        })
     }
 
     /// The color of a folder or file type.

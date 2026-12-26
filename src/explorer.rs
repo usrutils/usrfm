@@ -121,6 +121,8 @@ pub struct Explorer {
     path_answer: Option<PathAnswer>,
     menu: Option<(Entity<Menu>, Subscription)>,
     menu_nodes: Vec<Node>,
+    /// Own categories and folders in the sidebar.
+    pub own: OwnSidebar,
     wormhole: Option<(Entity<WormholePanel>, Subscription)>,
     previews: Previews,
     work: Work,
@@ -216,6 +218,7 @@ impl Explorer {
             path_answer: None,
             menu: None,
             menu_nodes: Vec::new(),
+            own: OwnSidebar::new(paths.as_ref()),
             wormhole: None,
             previews: Previews::new(cx),
             work: Work::new(window, cx),
@@ -247,6 +250,7 @@ impl Explorer {
         explorer.load_places(cx);
         explorer.open_thumbs(cx);
         explorer.load_menu(cx);
+        explorer.load_sidebar(cx);
         let start = start.unwrap_or_else(|| explorer.start_page());
         explorer.show(start, cx);
         crate::report::remember(&crate::report::details(&explorer.settings, window, cx));
@@ -263,6 +267,7 @@ impl Explorer {
                 this.reload_settings(cx);
                 this.load_places(cx);
                 this.load_menu(cx);
+                this.load_sidebar(cx);
             }
         })
         .detach();
@@ -433,6 +438,7 @@ impl Explorer {
     fn refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
         self.folders = user_folders();
         self.load_places(cx);
+        self.load_sidebar(cx);
         self.read_folder(cx);
         cx.notify();
     }
@@ -933,6 +939,8 @@ mod file_actions;
 mod files;
 #[path = "operations_view.rs"]
 mod operations_view;
+#[path = "own_sidebar.rs"]
+pub mod own_sidebar;
 #[path = "preview_view.rs"]
 mod preview_view;
 #[path = "search.rs"]
@@ -946,6 +954,7 @@ mod watch;
 
 use file_actions::{Spot, Work};
 use files::{Pictures, Press, Resize};
+use own_sidebar::OwnSidebar;
 use preview_view::Previews;
 use search::Search;
 use tree::{Fact, reason};

@@ -33,6 +33,7 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 - **Selecting:** drag a box, or use <kbd>Ctrl</kbd> and <kbd>Shift</kbd> with the mouse or the arrow keys
 - **Address bar:** click it to type or paste a path, or copy the path with its button
 - **Sidebar:** sections collapse, and sections and entries can be dragged into another order or hidden
+- **Own places:** add folders and drives to the sidebar and sort them into your own categories
 - **Right-click menu:** open in a terminal or as root (Linux), copy absolute or relative paths, and your own entries
 - **Properties:** permissions, file signature, checksums, image and text facts, and the disk, with export as JSON
 - **Magic Wormhole:** send files to another device with a code or QR code, and receive them
@@ -61,6 +62,17 @@ These are the most important ones. The keymap page lists all of them, records ne
 | <kbd>Ctrl</kbd>+<kbd>H</kbd> | Show or hide hidden files |
 | <kbd>Alt</kbd>+<kbd>Enter</kbd> | Properties |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Settings |
+
+## Sidebar
+
+Add your own folders and categories by right-clicking in the sidebar, in the settings under **Sidebar**, or by hand. They are files in the `sidebar` folder next to `settings.toml`: a folder in there is a category, a `.toml` file is an entry, and a number at the start of a name sets the order.
+
+```toml
+name = "Projects"
+path = "~/Projects"
+icon = "code"    # optional
+color = "blue"   # optional
+```
 
 ## Right-click menu
 
@@ -93,7 +105,6 @@ When usrfm crashes, it writes a report to the `crashes` folder next to `state.db
 The first usable version should have:
 
 - **Window:** tabs and a split view
-- **Sidebar:** folders you pin and sort into your own categories
 - **Folder icons:** an own icon for one folder
 - **Transfers:** a queue you can pause
 - **Archives:** open zip and tar files like folders, pack and unpack them

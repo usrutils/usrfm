@@ -19,7 +19,7 @@ use crate::window::open_window;
 use crate::wormhole_panel::PanelEvent;
 
 /// Runs a method of the window from a menu entry.
-fn with<R>(
+pub(super) fn with<R>(
     window: &Entity<Explorer>,
     run: impl Fn(&mut Explorer, &mut Window, &mut Context<Explorer>) -> R + 'static,
 ) -> impl Fn(&mut Window, &mut App) + 'static {
@@ -213,6 +213,13 @@ impl Explorer {
                 self.toggle_preview_pane(&TogglePreviewPane, window, cx);
             }
             BuiltIn::Properties => self.open_properties(paths, dir, cx),
+            BuiltIn::AddToSidebar => {
+                let paths = match paths {
+                    [] => vec![dir.to_path_buf()],
+                    _ => paths.to_vec(),
+                };
+                self.add_folders(paths, cx);
+            }
             BuiltIn::Separator => {}
             action => self.run_file_action(action, paths, dir, window, cx),
         }
@@ -579,34 +586,37 @@ impl Explorer {
 
     pub(super) fn section_menu(
         &self,
-        id: &'static str,
+        id: String,
         cx: &mut Context<Self>,
     ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
         cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+            cx.stop_propagation();
             let owner = cx.entity();
             let sections = this.sections();
             let ix = sections.iter().position(|known| *known == id).unwrap_or(0);
-            let step = |name: &'static str, target: Option<&'static str>| {
+            let step = |name: &'static str, target: Option<&String>| {
+                let (id, enabled) = (id.clone(), target.is_some());
+                let target = target.unwrap_or(&id).clone();
                 let run = with(&owner, move |this, _, cx| {
-                    this.move_section(id, target.unwrap_or(id), cx);
+                    this.move_section(&id, &target, cx);
                 });
-                Item::action(name, run).enabled(target.is_some())
+                Item::action(name, run).enabled(enabled)
             };
             let hidden = this.settings.sidebar.hidden.clone();
-            let is_open = !this
-                .settings
-                .sidebar
-                .collapsed
-                .iter()
-                .any(|known| known == id);
-            let items = vec![
-                Item::label(section_name(id)),
+            let is_open = this.is_section_open(&id);
+            let toggled = id.clone();
+            let mut items = vec![
+                Item::label(this.section_label(&id).0),
                 Item::action(
                     if is_open { "Collapse" } else { "Expand" },
-                    with(&owner, move |this, _, cx| this.toggle_section(id, cx)),
+                    with(&owner, move |this, _, cx| this.toggle_section(&toggled, cx)),
                 ),
-                step("Move up", ix.checked_sub(1).map(|ix| sections[ix])),
-                step("Move down", sections.get(ix + 1).copied()),
+                step("Move up", ix.checked_sub(1).map(|ix| &sections[ix])),
+                step("Move down", sections.get(ix + 1)),
+                Item::Separator,
+            ];
+            items.extend(this.own_section_items(&id, cx));
+            items.extend([
                 Item::Separator,
                 Item::action(
                     "Show hidden entries",
@@ -615,7 +625,7 @@ impl Explorer {
                     }),
                 )
                 .enabled(!hidden.is_empty()),
-            ];
+            ]);
             this.show_menu(items, event.position, window, cx);
         })
     }

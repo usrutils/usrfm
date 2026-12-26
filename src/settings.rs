@@ -254,7 +254,8 @@ impl Columns {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Sidebar {
-    /// `personal` and `disks`.
+    /// `personal` and `disks`. With a number like `100-personal` they are sorted together with
+    /// the folders of the user's own categories.
     pub sections: Vec<String>,
     pub collapsed: Vec<String>,
     pub hidden: Vec<String>,

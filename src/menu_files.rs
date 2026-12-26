@@ -603,7 +603,7 @@ impl Files {
 
 // Names
 
-fn number(file: &str) -> Option<u64> {
+pub fn number(file: &str) -> Option<u64> {
     split_number(file).map(|(number, _)| number.parse().unwrap_or(u64::MAX))
 }
 
@@ -617,7 +617,11 @@ fn with_number(file: &str, new: u64) -> String {
 
 /// Changes as few numbers as possible, so that the names are sorted as they are given. The one
 /// at `moved` changes first. No name is in `taken`, which is in lower case.
-fn sorted_names(names: &[String], moved: usize, taken: &HashSet<String>) -> Option<Vec<String>> {
+pub fn sorted_names(
+    names: &[String],
+    moved: usize,
+    taken: &HashSet<String>,
+) -> Option<Vec<String>> {
     let is_free = |name: &str| !taken.contains(&name.to_lowercase());
     let fits = |names: &[String]| {
         let mut seen = HashSet::new();
@@ -698,7 +702,7 @@ fn sorted_names(names: &[String], moved: usize, taken: &HashSet<String>) -> Opti
 }
 
 /// `Resize to 50 %` as `resize-to-50`.
-fn slug(name: &str) -> String {
+pub fn slug(name: &str) -> String {
     let mut slug = String::new();
     for char in name.to_lowercase().chars() {
         if char.is_alphanumeric() {
@@ -718,7 +722,7 @@ fn slug(name: &str) -> String {
 
 /// Writes a hidden file next to `path` first, so there is never half a file. The menu ignores
 /// it. `rename` then gives it its name.
-fn write_whole(
+pub fn write_whole(
     path: &Path,
     text: &str,
     rights: Option<Permissions>,
@@ -752,7 +756,7 @@ fn data(path: &Path) -> Option<Metadata> {
 }
 
 /// Like `fs::rename`, but never replaces a file.
-fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
+pub fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
     if data(to).is_some() {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
@@ -760,7 +764,7 @@ fn rename_free(from: &Path, to: &Path) -> io::Result<()> {
 }
 
 /// Renames files below `root`, all or none. The first one can come from another folder.
-fn rename_all(root: &Path, renames: &[(PathBuf, PathBuf)]) -> io::Result<()> {
+pub fn rename_all(root: &Path, renames: &[(PathBuf, PathBuf)]) -> io::Result<()> {
     let mut left: Vec<_> = renames
         .iter()
         .map(|(from, to)| (root.join(from), root.join(to)))
@@ -859,7 +863,7 @@ fn write_entry(file: &str, text: &str, old: Option<&Entry>, new: &Entry) -> Resu
     }
 }
 
-fn set(table: &mut Table, key: &str, mut value: Value) {
+pub fn set(table: &mut Table, key: &str, mut value: Value) {
     match table.get_mut(key).and_then(TomlItem::as_value_mut) {
         Some(old) => {
             // Keeps a comment behind the value.
@@ -916,7 +920,7 @@ fn replace_key(table: &mut Table, old: &str, new: &str) {
 }
 
 /// Removes a key. Comments above and behind it move to what follows.
-fn remove_key(document: &mut DocumentMut, name: &str) {
+pub fn remove_key(document: &mut DocumentMut, name: &str) {
     let table = document.as_table_mut();
     let keys = table.iter().map(|(key, _)| key.to_string());
     let next = keys.skip_while(|key| key != name).nth(1);

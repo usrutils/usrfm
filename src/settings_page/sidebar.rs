@@ -18,14 +18,14 @@ const DISKS: &str = "disks";
 /// Something that can be hidden and moved, as it is named in the settings.
 #[derive(Clone)]
 enum Part {
-    Section(&'static str),
+    Section(String),
     Entry(PathBuf),
 }
 
 impl Part {
     fn id(&self) -> String {
         match self {
-            Self::Section(id) => (*id).into(),
+            Self::Section(id) => id.clone(),
             Self::Entry(path) => path.to_string_lossy().into_owned(),
         }
     }
@@ -45,12 +45,6 @@ fn ordered<T: Clone + PartialEq>(all: &[T], order: &[T]) -> Vec<T> {
 }
 
 impl Explorer {
-    fn sidebar_sections(&self) -> Vec<&'static str> {
-        let order = self.settings.sidebar.sections.iter();
-        let known = order.filter_map(|id| [PERSONAL, DISKS].into_iter().find(|known| id == known));
-        ordered(&[PERSONAL, DISKS], &known.collect::<Vec<_>>())
-    }
-
     fn sidebar_entries(&self, section: &str) -> Vec<Entry> {
         let all: Vec<Entry> = if section == PERSONAL {
             let folders = self.folders.iter().map(|place| Entry {
@@ -81,10 +75,11 @@ impl Explorer {
     fn move_part(&mut self, part: &Part, down: bool, cx: &mut Context<Self>) {
         match part {
             Part::Section(id) => {
-                let mut sections = self.sidebar_sections();
-                move_one(&mut sections, |section| section == id, down);
-                let sections = sections.into_iter().map(String::from).collect();
-                self.change(|settings| settings.sidebar.sections = sections, cx);
+                let ix = self.sections().iter().position(|known| known == id);
+                if let Some(ix) = ix {
+                    let to = if down { ix + 1 } else { ix.saturating_sub(1) };
+                    self.place_section(id, to, cx);
+                }
             }
             Part::Entry(path) => {
                 let mut order = Vec::new();
@@ -98,7 +93,7 @@ impl Explorer {
                 let known = &self.settings.sidebar.order;
                 let away = known.iter().filter(|path| !order.contains(path)).cloned();
                 order.extend(away.collect::<Vec<_>>());
-                self.change(|settings| settings.sidebar.order = order, cx);
+                self.change_now(|settings| settings.sidebar.order = order.clone(), cx);
             }
         }
     }
@@ -109,15 +104,22 @@ impl Explorer {
         theme: Theme,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let sections = self.sidebar_sections();
+        let sections = self.sections();
         let last = sections.len() - 1;
-        let panels = sections.into_iter().enumerate().map(|(ix, section)| {
+        let mut panels = vec![self.own_header(narrow, theme, cx)];
+        panels.extend(self.top_panel(narrow, theme, cx));
+        for (ix, section) in sections.iter().enumerate() {
+            let can_go = [ix > 0, ix < last];
+            if let Some(panel) = self.category_panel(section, can_go, narrow, theme, cx) {
+                panels.push(panel);
+                continue;
+            }
             let title = if section == PERSONAL {
                 user_name()
             } else {
                 "Disks".into()
             };
-            let part = Part::Section(section);
+            let part = Part::Section(section.clone());
             let shown = !self.settings.sidebar.hidden.contains(&part.id());
             let mut rows = vec![
                 setting_row()
@@ -135,9 +137,10 @@ impl Explorer {
                     rows.push(row.into_any_element());
                 }
             }
-            settings_panel(rows, theme).into_any_element()
-        });
-        panels.collect()
+            panels.push(settings_panel(rows, theme).into_any_element());
+        }
+        panels.extend(self.own_footer(theme, cx));
+        panels
     }
 
     fn sidebar_row(&self, entry: &Entry, narrow: bool, theme: Theme) -> Div {
@@ -206,12 +209,11 @@ impl Explorer {
         let down = arrow("down", true, can_go_down, cx);
         let toggle = switch(format!("show {id}"), shown, theme).on_click(cx.listener(
             move |this, _, _, cx| {
-                let id = id.clone();
-                this.change(
+                this.change_now(
                     |settings| {
                         let hidden = &mut settings.sidebar.hidden;
                         if shown {
-                            hidden.push(id);
+                            hidden.push(id.clone());
                         } else {
                             hidden.retain(|hidden| *hidden != id);
                         }
@@ -229,7 +231,13 @@ impl Explorer {
             .child(keyboard(toggle, theme).ml(px(12.)))
     }
 
-    fn arrow(&self, id: String, down: bool, enabled: bool, theme: Theme) -> Stateful<Div> {
+    pub(super) fn arrow(
+        &self,
+        id: String,
+        down: bool,
+        enabled: bool,
+        theme: Theme,
+    ) -> Stateful<Div> {
         let color = if enabled { theme.text } else { theme.track };
         let turns = if down { 2 } else { 0 };
         div()

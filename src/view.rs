@@ -7,6 +7,7 @@ use std::sync::{Arc, LazyLock};
 
 use gpui::{AnimationExt, Div, FontWeight, Image, ImageFormat, SharedString, Stateful, img};
 
+use super::own_sidebar::{DraggedSection, category_of};
 use super::*;
 use crate::frame::{MAC_BUTTONS, window_buttons};
 use crate::icon::Icon;
@@ -14,7 +15,7 @@ use crate::motion::spring;
 use crate::places::user_name;
 use crate::settings::HomeName;
 use crate::theme::MONO;
-use crate::widgets::{chevron, mono, no_drag, ring};
+use crate::widgets::{chevron, mono, no_drag, ring, tip};
 
 pub(super) const SIDEBAR: f32 = 228.;
 /// Ids of the sidebar sections in the settings file.
@@ -305,23 +306,6 @@ impl Explorer {
         sorted
     }
 
-    /// Sections of the sidebar from top to bottom.
-    pub(super) fn sections(&self) -> Vec<&'static str> {
-        let order = &self.settings.sidebar.sections;
-        let mut sections = [PERSONAL, DISKS];
-        sections.sort_by_key(|id| order.iter().position(|known| known == id).unwrap_or(9));
-        sections.into()
-    }
-
-    /// Puts the dragged section where `target` is.
-    pub(super) fn move_section(&mut self, id: &str, target: &str, cx: &mut Context<Self>) {
-        let sections = moved(self.sections(), &id, &target);
-        self.change_now(
-            |settings| settings.sidebar.sections = sections.iter().map(|&id| id.into()).collect(),
-            cx,
-        );
-    }
-
     /// Puts the dragged folder or disk where `target` is. Disks that are not there keep their place.
     pub(super) fn move_place(&mut self, path: &Path, target: &Path, cx: &mut Context<Self>) {
         let mut order = self.settings.sidebar.order.clone();
@@ -337,21 +321,6 @@ impl Explorer {
         self.change_now(|settings| settings.sidebar.order = order.clone(), cx);
     }
 
-    pub(super) fn toggle_section(&mut self, id: &'static str, cx: &mut Context<Self>) {
-        self.change_now(
-            |settings| {
-                let collapsed = &mut settings.sidebar.collapsed;
-                match collapsed.iter().position(|known| known == id) {
-                    Some(ix) => {
-                        collapsed.remove(ix);
-                    }
-                    None => collapsed.push(id.into()),
-                }
-            },
-            cx,
-        );
-    }
-
     pub(super) fn sidebar(&self, theme: Theme, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let mut sidebar = div()
             .id("sidebar")
@@ -365,8 +334,11 @@ impl Explorer {
             .flex_col()
             .gap(px(18.))
             .overflow_y_scroll()
-            .child(self.sidebar_item("My PC".into(), Icon::Computer, Page::Computer, theme, cx));
+            .on_mouse_down(MouseButton::Right, cx.listener(Self::show_sidebar_menu));
+        let my_pc = self.sidebar_item("My PC".into(), Icon::Computer, Page::Computer, theme, cx);
+        sidebar = sidebar.child(self.top_places(my_pc, theme, cx));
         for id in self.sections() {
+            let id = id.as_str();
             if self
                 .settings
                 .sidebar
@@ -376,18 +348,16 @@ impl Explorer {
             {
                 continue;
             }
-            let is_open = !self
-                .settings
-                .sidebar
-                .collapsed
-                .iter()
-                .any(|known| known == id);
+            let is_open = self.is_section_open(id);
             let mut items = Vec::new();
-            if id == PERSONAL {
+            if let Some(category) = category_of(id) {
+                items = self.own_entries(Some(category), theme, cx);
+            } else if id == PERSONAL {
                 for place in self.sorted_folders() {
                     let page = Page::Folder(place.path.clone());
                     let item = self.sidebar_item(place.name.into(), place.icon, page, theme, cx);
-                    let item = self.movable(item, id, place.name.into(), &place.path, theme, cx);
+                    let name = place.name.into();
+                    let item = self.movable(item, PERSONAL, name, &place.path, theme, cx);
                     items.push(item.into_any_element());
                 }
             } else {
@@ -397,17 +367,8 @@ impl Explorer {
                     let item = self
                         .sidebar_item(name.clone(), disk_icon(disk), page, theme, cx)
                         .items_center()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .gap(px(8.))
-                                .text_size(px(12.))
-                                .child(mono(format!("{:.0}%", disk.fill() * 100.)))
-                                .child(ring(disk.fill(), 16., theme)),
-                        );
-                    let item = self.movable(item, id, name, &disk.path, theme, cx);
+                        .child(disk_part(disk, theme));
+                    let item = self.movable(item, DISKS, name, &disk.path, theme, cx);
                     items.push(item.into_any_element());
                 }
             }
@@ -424,56 +385,58 @@ impl Explorer {
                 .gap(px(1.))
                 .overflow_hidden()
                 .children(items)
-                .with_spring(("entries", id.len()), spring(height), |list, height| {
-                    list.h(px(height.max(0.)))
-                });
-            let section = div()
-                .flex()
-                .flex_col()
-                .flex_none()
-                .child(self.section_title(id, is_open, theme, cx))
-                .child(list);
-            sidebar = sidebar.child(section);
+                .with_spring(
+                    SharedString::from(format!("entries {id}")),
+                    spring(height),
+                    |list, height| list.h(px(height.max(0.))),
+                );
+            let title = self.section_title(id, is_open, theme, cx);
+            sidebar = sidebar
+                .child(self.section_frame(id, title, list, theme, cx))
+                .children(self.new_category(Some(id), theme));
         }
-        sidebar
+        sidebar.children(self.new_category(None, theme))
     }
 
     /// Click: collapse. Drag: change the order.
     fn section_title(
         &self,
-        id: &'static str,
+        id: &str,
         is_open: bool,
         theme: Theme,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement + use<> {
-        let name = SharedString::from(section_name(id));
+    ) -> Stateful<Div> {
+        let (name, icon) = self.section_label(id);
+        let name = SharedString::from(name);
+        let id = id.to_string();
+        let dragged = DraggedSection(id.clone());
         div()
-            .id(id)
+            .id(SharedString::from(id.clone()))
             .debug_selector(|| format!("section {id}"))
             .h(px(28.))
             .px(px(12.))
             .flex()
             .items_center()
-            .justify_between()
+            .gap(px(8.))
             .rounded(px(7.))
-            .border_t_2()
-            .border_color(theme.frame)
             .text_size(px(12.))
             .text_color(theme.muted)
             .cursor_pointer()
             .hover(|title| title.text_color(theme.text))
-            .child(div().truncate().child(name.clone()))
+            .children(icon.map(|icon| self.icons.draw(icon, 14., theme.muted)))
+            .child(div().flex_1().min_w_0().truncate().child(name.clone()))
+            .when_some(self.section_problem(&id), |title, problem| {
+                title
+                    .child(div().text_color(theme.danger).child("!"))
+                    .tooltip(tip(problem))
+            })
             .child(chevron("chevron", is_open, 10., theme.muted))
-            .on_mouse_down(MouseButton::Right, self.section_menu(id, cx))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(id, cx)))
-            .on_drag(DraggedSection(id), move |_, at, _, cx| {
+            .on_mouse_down(MouseButton::Right, self.section_menu(id.clone(), cx))
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(&id, cx)))
+            .on_drag(dragged, move |_, at, _, cx| {
                 let name = name.clone();
                 cx.new(|_| Dragged { name, at })
             })
-            .drag_over::<DraggedSection>(move |style, _, _, _| style.border_color(theme.accent))
-            .on_drop(cx.listener(move |this, dragged: &DraggedSection, _, cx| {
-                this.move_section(dragged.0, id, cx);
-            }))
     }
 
     fn movable(
@@ -584,8 +547,6 @@ pub(super) fn section_name(id: &str) -> String {
     }
 }
 
-struct DraggedSection(&'static str);
-
 struct DraggedPlace {
     section: &'static str,
     path: PathBuf,
@@ -639,6 +600,18 @@ pub(super) fn crumbs(dir: &Path, home: Option<(&Path, &str)>) -> Vec<(SharedStri
     }
     crumbs.reverse();
     crumbs
+}
+
+/// How full a disk is, at the end of its line.
+pub(super) fn disk_part(disk: &Disk, theme: Theme) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .gap(px(8.))
+        .text_size(px(12.))
+        .child(mono(format!("{:.0}%", disk.fill() * 100.)))
+        .child(ring(disk.fill(), 16., theme))
 }
 
 pub(super) fn disk_icon(disk: &Disk) -> Icon {

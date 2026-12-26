@@ -264,6 +264,11 @@ fn about(action: BuiltIn) -> (&'static str, Option<Icon>, &'static str) {
             Some(Icon::Info),
             "Opens a window with everything about the selection or the open folder.",
         ),
+        BuiltIn::AddToSidebar => (
+            "Add to sidebar",
+            Some(Icon::Menu),
+            "Adds the folder to the sidebar, below My PC.",
+        ),
         BuiltIn::Separator => ("Separator", None, "A line between two groups."),
     }
 }
