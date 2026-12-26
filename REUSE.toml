@@ -15,6 +15,13 @@ precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Arne K."
 SPDX-License-Identifier = "EUPL-1.2"
 
+# These formats have no comments, or tools write them.
+[[annotations]]
+path = ["flake.lock", "packaging/aur/*/.SRCINFO", "packaging/scoop/usrfm.json"]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 Arne K."
+SPDX-License-Identifier = "EUPL-1.2"
+
 # Brand assets are not open source: all rights reserved, see
 # LICENSES/LicenseRef-usrfm-Brand.txt.
 [[annotations]]

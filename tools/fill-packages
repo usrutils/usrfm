@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Puts the version and the checksums of a published release into copies of the package files.
+#
+# Usage: fill-packages VERSION [SHA256SUMS]
+#
+# Without a file it downloads the SHA256SUMS of that release. The results are in target/packages.
+# Files for a system that the release does not have are left out.
+
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+version=${1:-}
+if [[ ! $version =~ ^[1-9][0-9]*(\.[1-9][0-9]*)?-(r|rw|rwx)$ ]]; then
+    echo "Usage: fill-packages VERSION [SHA256SUMS], with a version like 13.1-rwx" >&2
+    exit 2
+fi
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+
+if [[ $# -gt 1 ]]; then
+    cp -- "$2" "$work/SHA256SUMS"
+else
+    curl -fsSL --proto '=https' -o "$work/SHA256SUMS" \
+        "https://github.com/usrutils/usrfm/releases/download/$version/SHA256SUMS"
+fi
+
+{
+    echo "s/@VERSION@/$version/g"
+    echo "s/@PACKAGE@/${version/-/}/g"
+    echo "s/@DATE@/$(date -u +%F)/g"
+    while read -r sum file; do
+        file=${file#\*}
+        if [[ ! $sum =~ ^[0-9a-f]{64}$ ]]; then
+            echo "fill-packages: SHA256SUMS has a line without a checksum" >&2
+            exit 1
+        fi
+        # usrfm-13.1-rwx-linux-x86_64.tar.gz becomes LINUX_X86_64.
+        name=${file#"usrfm-$version-"}
+        case $name in
+        source.tar.gz) name=SOURCE ;;
+        linux-*.tar.gz | macos-*.tar.gz) name=${name%.tar.gz} ;;
+        windows-*.zip) name=${name%.zip} ;;
+        *) continue ;;
+        esac
+        name=${name//-/_}
+        echo "s/@SHA256_${name^^}@/$sum/g"
+    done <"$work/SHA256SUMS"
+} >"$work/replace.sed"
+
+out=$root/target/packages
+rm -rf -- "$out"
+for folder in aur homebrew winget scoop; do
+    mkdir -p "$out/$folder"
+    cp -R "$root/packaging/$folder/." "$out/$folder/"
+    while IFS= read -r -d '' file; do
+        sed -i -f "$work/replace.sed" "$file"
+    done < <(find "$out/$folder" -type f -print0)
+    if missing=$(grep -rhoE '@[A-Z0-9_]+@' "$out/$folder" | sort -u | tr '\n' ' ') && [[ -n $missing ]]; then
+        rm -rf -- "${out:?}/$folder"
+        echo "Left out $folder: the release has nothing for $missing" >&2
+    else
+        echo "Filled in $out/$folder"
+    fi
+done
+
+# The AUR reads .SRCINFO, so it has to say the same as PKGBUILD.
+if [[ -d $out/aur ]] && command -v makepkg >/dev/null; then
+    for folder in "$out"/aur/*/; do
+        if ! (cd "$folder" && makepkg --printsrcinfo | diff - .SRCINFO); then
+            echo "fill-packages: $folder.SRCINFO differs from PKGBUILD" >&2
+            exit 1
+        fi
+    done
+fi

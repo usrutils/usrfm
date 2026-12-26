@@ -1,0 +1,32 @@
+{
+    "version": "@VERSION@",
+    "description": "Fast file manager that works the same on every system",
+    "homepage": "https://fm.usrutils.org",
+    "license": "EUPL-1.2",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-windows-x86_64.zip",
+            "hash": "@SHA256_WINDOWS_X86_64@",
+            "extract_dir": "usrfm-@VERSION@-windows-x86_64"
+        }
+    },
+    "bin": "usrfm.exe",
+    "shortcuts": [
+        ["usrfm.exe", "usrfm"]
+    ],
+    "checkver": {
+        "url": "https://api.github.com/repos/usrutils/usrfm/releases",
+        "regex": "\"tag_name\": *\"([\\d.]+-rwx?|[\\d.]+-r)\""
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/usrutils/usrfm/releases/download/$version/usrfm-$version-windows-x86_64.zip",
+                "extract_dir": "usrfm-$version-windows-x86_64"
+            }
+        },
+        "hash": {
+            "url": "$baseurl/SHA256SUMS"
+        }
+    }
+}

@@ -1,0 +1,103 @@
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # The release workflow runs the same checks first.
+  workflow_call:
+
+permissions:
+  contents: read
+
+# Only the newest push counts. A release never stops another run.
+concurrency:
+  group: check-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type == 'branch' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # GitHub counts the minutes of private repositories. As long as this one is private, a push starts
+  # nothing. Pull requests, releases and "Run workflow" do.
+  linux:
+    name: Linux
+    if: ${{ !github.event.repository.private || github.event_name != 'push' || github.ref_type == 'tag' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the libraries for GPUI
+        run: packaging/linux/build-packages.sh
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Format
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Test
+        run: cargo test --locked
+
+  # Nobody has used usrfm on macOS or Windows yet, so these may fail without failing the whole
+  # check. Remove continue-on-error for a system as soon as usrfm runs there. They do not run for
+  # pull requests, because GitHub counts their minutes several times in private repositories.
+  others:
+    name: ${{ matrix.name }} (may fail)
+    if: >-
+      github.ref_type == 'branch' && (github.event_name == 'workflow_dispatch'
+      || (github.event_name == 'push' && !github.event.repository.private))
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS
+            os: macos-15
+          - name: Windows
+            os: windows-2025
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    timeout-minutes: 90
+    steps:
+      # The files must be the same as on Linux, also their line ends.
+      - name: Keep line ends
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build
+        run: cargo build --locked
+      - name: Test
+        run: cargo test --locked
+
+  files:
+    name: Scripts and licenses
+    if: ${{ !github.event.repository.private || github.event_name != 'push' || github.ref_type == 'tag' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Shell scripts
+        run: |
+          mapfile -t scripts < <(git ls-files '*.sh' tools/fill-packages tools/release-version)
+          shellcheck "${scripts[@]}"
+      - name: Version
+        run: tools/release-version
+      - uses: fsfe/reuse-action@676e2d560c9a403aa252096d99fcab3e1132b0f5 # v6.0.0

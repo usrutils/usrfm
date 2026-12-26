@@ -1,0 +1,75 @@
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Maintainer: Arne K.
+# tools/fill-packages fills in what is between @ signs.
+
+pkgname=usrfm
+# Versions look like 13.1-rwx, but pacman does not allow a hyphen.
+pkgver=@PACKAGE@
+_version=${pkgver/r/-r}
+pkgrel=1
+pkgdesc='Fast file manager that works the same on every system'
+arch=(x86_64 aarch64)
+url='https://github.com/usrutils/usrfm'
+license=(EUPL-1.2)
+depends=(
+	glibc
+	hicolor-icon-theme
+	libgcc
+	libxcb
+	libxkbcommon
+	libxkbcommon-x11
+	vulkan-icd-loader
+	wayland
+)
+optdepends=(
+	'7zip: extract rar archives'
+	'fontconfig: find the fonts of the system'
+	'git: Git status in the file list'
+	'libglvnd: draw with OpenGL without a Vulkan driver'
+	'polkit: open folders as root'
+	'unrar: extract rar archives'
+	'vulkan-driver: draw with the graphics card'
+	'xdg-desktop-portal: follow the light or dark mode of the desktop'
+	'xdg-utils: open files with their programs'
+)
+makedepends=(
+	cargo
+	fontconfig
+	freetype2
+	git
+)
+# Function names are left in, so that crash reports can be read. The C code in some crates does not
+# link with the LTO of makepkg.
+options=(!strip !debug !lto)
+source=("$url/releases/download/$_version/usrfm-$_version-source.tar.gz")
+sha256sums=('@SHA256_SOURCE@')
+
+prepare() {
+	cd "usrfm-$_version"
+	export RUSTUP_TOOLCHAIN=stable
+	cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+	# Git leaves the commit in the archive, and usrfm shows it.
+	local commit
+	commit=$(gzip -dc "usrfm-$_version-source.tar.gz" | git get-tar-commit-id)
+	export USRFM_COMMIT=${commit:0:7}
+	cd "usrfm-$_version"
+	export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+	cargo build --frozen --release
+}
+
+# There is no check(): GitHub has run the tests for this release.
+
+package() {
+	cd "usrfm-$_version"
+	local id=org.usrutils.usrfm
+	install -Dm755 target/release/usrfm "$pkgdir/usr/bin/usrfm"
+	install -Dm644 "assets/linux/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+	install -Dm644 assets/logo/usrfm-icon-dark.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+	install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md REUSE.toml
+	install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE LICENSES/*
+}

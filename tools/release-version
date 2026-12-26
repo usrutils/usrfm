@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Prints the version of usrfm from Cargo.toml. docs/versions.md explains the versions.
+#
+# Usage: release-version              13.1-rwx, also the Git tag and part of the file names
+#        release-version --package    13.1rwx, for pacman, apt and dnf
+#        release-version --number     13.1, for the bundle version on macOS
+#        release-version --check TAG  fails if TAG is not the version
+
+set -euo pipefail
+
+root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+cargo=$(sed -n '/^\[package\]/,/^\[dependencies\]/s/^version *= *"\([^"]*\)".*/\1/p' "$root/Cargo.toml")
+
+# Cargo needs three numbers, so 13-rw is 13.0.0-rw there and 13.1-rw is 13.1.0-rw.
+if [[ ! $cargo =~ ^([1-9][0-9]*)\.(0|[1-9][0-9]*)\.0-(r|rw|rwx)$ ]]; then
+    echo "release-version: the version in Cargo.toml is \"$cargo\", but has to look like 13.1.0-rwx." >&2
+    echo "See docs/versions.md." >&2
+    exit 1
+fi
+number=${BASH_REMATCH[1]}
+if [[ ${BASH_REMATCH[2]} != 0 ]]; then
+    number+=.${BASH_REMATCH[2]}
+fi
+letters=${BASH_REMATCH[3]}
+version=$number-$letters
+
+case ${1:-} in
+"") echo "$version" ;;
+--package) echo "$number$letters" ;;
+--number) echo "$number" ;;
+--check)
+    if [[ ${2:-} != "$version" ]]; then
+        echo "The tag is ${2:-empty}, but Cargo.toml says $version." >&2
+        echo "Correct the version in Cargo.toml and Cargo.lock, commit it, and tag that commit." >&2
+        exit 1
+    fi
+    ;;
+*)
+    echo "release-version: unknown option $1" >&2
+    exit 2
+    ;;
+esac

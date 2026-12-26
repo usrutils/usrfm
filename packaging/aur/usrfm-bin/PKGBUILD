@@ -1,0 +1,54 @@
+# SPDX-FileCopyrightText: 2026 Arne K.
+# SPDX-License-Identifier: EUPL-1.2
+#
+# Maintainer: Arne K.
+# tools/fill-packages fills in what is between @ signs.
+
+pkgname=usrfm-bin
+# Versions look like 13.1-rwx, but pacman does not allow a hyphen.
+pkgver=@PACKAGE@
+_version=${pkgver/r/-r}
+pkgrel=1
+pkgdesc='Fast file manager that works the same on every system'
+arch=(x86_64 aarch64)
+url='https://github.com/usrutils/usrfm'
+license=(EUPL-1.2)
+depends=(
+	glibc
+	hicolor-icon-theme
+	libgcc
+	libxcb
+	libxkbcommon
+	libxkbcommon-x11
+	vulkan-icd-loader
+	wayland
+)
+optdepends=(
+	'7zip: extract rar archives'
+	'fontconfig: find the fonts of the system'
+	'git: Git status in the file list'
+	'libglvnd: draw with OpenGL without a Vulkan driver'
+	'polkit: open folders as root'
+	'unrar: extract rar archives'
+	'vulkan-driver: draw with the graphics card'
+	'xdg-desktop-portal: follow the light or dark mode of the desktop'
+	'xdg-utils: open files with their programs'
+)
+provides=("usrfm=$pkgver")
+conflicts=(usrfm)
+# Function names are left in, so that crash reports can be read.
+options=(!strip !debug)
+source_x86_64=("$url/releases/download/$_version/usrfm-$_version-linux-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/$_version/usrfm-$_version-linux-aarch64.tar.gz")
+sha256sums_x86_64=('@SHA256_LINUX_X86_64@')
+sha256sums_aarch64=('@SHA256_LINUX_AARCH64@')
+
+package() {
+	cd "usrfm-$_version-linux-$CARCH"
+	local id=org.usrutils.usrfm
+	install -Dm755 usrfm "$pkgdir/usr/bin/usrfm"
+	install -Dm644 "$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+	install -Dm644 "$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+	install -Dm644 -t "$pkgdir/usr/share/doc/$pkgname" README.md REUSE.toml
+	install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE LICENSES/*
+}
