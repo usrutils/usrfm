@@ -373,7 +373,8 @@ impl Explorer {
                 .child(self.toggle("keep ready", |s| &mut s.start.keep_ready, theme, cx))
                 .into_any_element(),
             );
-            if self.settings.start.keep_ready {
+            // A portable copy leaves nothing behind in the system.
+            if self.settings.start.keep_ready && !crate::paths::is_portable() {
                 rows.push(
                     setting(
                         "Get ready at login",

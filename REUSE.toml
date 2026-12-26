@@ -25,7 +25,7 @@ SPDX-License-Identifier = "EUPL-1.2"
 # Brand assets are not open source: all rights reserved, see
 # LICENSES/LicenseRef-usrfm-Brand.txt.
 [[annotations]]
-path = ["assets/logo/**"]
+path = ["assets/logo/**", "assets/windows/usrfm.ico", "packaging/windows/*.png", "packaging/macos/*.png"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Arne K."
 SPDX-License-Identifier = "LicenseRef-usrfm-Brand"

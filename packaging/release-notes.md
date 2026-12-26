@@ -12,7 +12,7 @@ Write here what is new.
 | Debian 12, Ubuntu 22.04 and newer | `.deb` |
 | Fedora | `.rpm` |
 | Other Linux with glibc 2.35 or newer | `usrfm-@VERSION@-linux-….tar.gz` |
-| macOS 12 and newer | `.app.zip`: aarch64 for Apple processors, x86_64 for Intel |
+| macOS 12 and newer | `.dmg`: aarch64 for Apple processors, x86_64 for Intel |
 | Windows | `usrfm-@VERSION@-windows-x86_64.zip` |
 
 usrfm is tested on Linux. Nobody has tried the files for macOS and Windows yet. They are not signed by a developer that Apple or Microsoft know, so both systems warn before the first start.

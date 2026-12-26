@@ -8212,6 +8212,7 @@ dependencies = [
  "bzip2",
  "crc32fast",
  "dirs 7.0.0",
+ "embed-resource",
  "fast_qr",
  "flate2",
  "gpui",

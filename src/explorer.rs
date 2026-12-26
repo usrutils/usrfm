@@ -986,7 +986,7 @@ impl Explorer {
     fn set_autostart(&mut self, new: &Settings, cx: &mut Context<Self>) {
         let is_on = |all: &Settings| all.start.keep_ready && all.start.at_login;
         // Tests must not change the session of whoever runs them.
-        if cfg!(test) || is_on(&self.saved) == is_on(new) {
+        if cfg!(test) || crate::paths::is_portable() || is_on(&self.saved) == is_on(new) {
             return;
         }
         if let Err(error) = crate::autostart::set(is_on(new)) {
