@@ -25,6 +25,7 @@ usrfm works the same way on Linux, macOS and Windows. If you prefer the shortcut
 
 - **My PC:** a card for each disk with its percentage, your own folders and recently opened ones. Each part can be hidden
 - **Views:** details, list, grid and gallery, with thumbnails for images and SVG files. Folders open in place with the arrow in front of them. There are 12 columns to show, move and resize, and usrfm can add up folder sizes. Every folder remembers its view
+- **Previews:** <kbd>Space</kbd> shows the selected file in large, and a pane beside the files can stay open. Works for images, text, code with colors, Markdown and folders
 - **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder while you type, or finds names in everything below it. Typing without <kbd>Ctrl</kbd>+<kbd>F</kbd> jumps to a name
 - **Selecting:** drag a box, or use <kbd>Ctrl</kbd> and <kbd>Shift</kbd> with the mouse or the arrow keys
 - **Address bar:** click it to type or paste a path, or copy the path with its button
@@ -42,6 +43,8 @@ These are the most important ones. The keymap page lists all of them, records ne
 | Key | Action |
 |---|---|
 | <kbd>Enter</kbd> | Open |
+| <kbd>Space</kbd> | Preview |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> | Show or hide the preview pane |
 | <kbd>Alt</kbd>+<kbd>↑</kbd> or <kbd>Backspace</kbd> | Parent folder |
 | <kbd>Alt</kbd>+<kbd>←</kbd> <kbd>→</kbd> | Back, forward |
 | <kbd>Ctrl</kbd>+<kbd>L</kbd> | Edit the address |
@@ -85,7 +88,6 @@ The first usable version should have:
 - **Folder icons:** an own icon for one folder
 - **File operations:** copy, move, rename and trash, with undo for move, rename and trash
 - **Transfers:** a queue you can pause, which asks before it overwrites anything
-- **Previews:** text and code with colors
 - **Archives:** open zip and tar files like folders, pack and unpack them
 - **Mouse and keyboard:** every action works with either, and a command palette lists them all
 

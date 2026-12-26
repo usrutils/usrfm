@@ -89,6 +89,7 @@ impl Explorer {
         let state = custom_menu::State {
             hidden_shown: self.settings.show_hidden,
             can_open_as_root: crate::root::is_possible(),
+            pane_shown: self.has_preview_pane(),
             keys: [
                 key(BuiltIn::Open, "open"),
                 key(BuiltIn::OpenInTerminal, "terminal"),
@@ -97,6 +98,8 @@ impl Explorer {
                 key(BuiltIn::SelectAll, "select-all"),
                 key(BuiltIn::ToggleHidden, "hidden"),
                 key(BuiltIn::Refresh, "refresh"),
+                key(BuiltIn::Preview, "preview"),
+                key(BuiltIn::TogglePreviewPane, "preview-pane"),
                 key(BuiltIn::Send, "wormhole-send"),
                 key(BuiltIn::Receive, "wormhole-receive"),
             ]
@@ -180,6 +183,10 @@ impl Explorer {
             BuiltIn::Refresh => self.refresh(&Refresh, window, cx),
             BuiltIn::Send => self.send_files(paths.to_vec(), window, cx),
             BuiltIn::Receive => self.receive_files(dir.to_path_buf(), window, cx),
+            BuiltIn::Preview => self.open_look(window, cx),
+            BuiltIn::TogglePreviewPane => {
+                self.toggle_preview_pane(&TogglePreviewPane, window, cx);
+            }
             BuiltIn::Separator => {}
         }
     }

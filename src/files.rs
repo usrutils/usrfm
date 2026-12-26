@@ -1263,7 +1263,8 @@ impl Explorer {
                 .text_color(theme.muted)
                 .child(div().flex_1().min_w_0().truncate().child(self.summary()))
                 .children(disk)
-                .child(self.view_switch(theme, cx)),
+                .child(self.view_switch(theme, cx))
+                .child(self.pane_button(theme, cx)),
         )
     }
 

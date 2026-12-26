@@ -122,6 +122,7 @@ pub struct Explorer {
     menu: Option<(Entity<Menu>, Subscription)>,
     menu_nodes: Vec<Node>,
     wormhole: Option<(Entity<WormholePanel>, Subscription)>,
+    previews: Previews,
     /// The path was just copied.
     copied: bool,
     pub recent: Vec<PathBuf>,
@@ -214,6 +215,7 @@ impl Explorer {
             menu: None,
             menu_nodes: Vec::new(),
             wormhole: None,
+            previews: Previews::new(cx),
             copied: false,
             recent: Vec::new(),
             state: None,
@@ -912,6 +914,8 @@ mod computer;
 mod explorer_menu;
 #[path = "files.rs"]
 mod files;
+#[path = "preview_view.rs"]
+mod preview_view;
 #[path = "search.rs"]
 mod search;
 #[path = "tree.rs"]
@@ -920,6 +924,7 @@ mod tree;
 mod view;
 
 use files::{Pictures, Press, Resize};
+use preview_view::Previews;
 use search::Search;
 use tree::{Fact, reason};
 pub use view::{svg_image, usrfm_logo};
@@ -950,9 +955,13 @@ impl Render for Explorer {
             px(0.)
         };
         self.list_width = window.viewport_size().width - shadow - px(view::SIDEBAR + 10.);
+        self.prepare_preview(window, cx);
         let page = match self.page {
             Page::Computer => self.computer_page(theme, cx),
-            Page::Folder(_) => self.folder_page(theme, cx),
+            Page::Folder(_) => {
+                let page = self.folder_page(theme, cx);
+                self.with_preview_pane(page, theme, cx)
+            }
             Page::Settings => self.settings_page(theme, window, cx),
         };
         let content =
@@ -985,6 +994,8 @@ impl Render for Explorer {
                     content
                         .on_action(cx.listener(Self::select_all))
                         .on_action(cx.listener(Self::select_none))
+                        .on_action(cx.listener(Self::preview_by_key))
+                        .on_action(cx.listener(Self::toggle_preview_pane))
                         .on_action(cx.listener(|this, _: &SelectUp, _, cx| {
                             this.move_cursor(0, -1, false, cx)
                         }))
@@ -1065,6 +1076,7 @@ impl Render for Explorer {
                             this.release(false, window, cx);
                         }
                     }
+                    this.drag_preview_edge(event, cx);
                     if this.resizing.is_some() {
                         if event.dragging() {
                             this.drag_edge(event.position.x, cx);
@@ -1086,6 +1098,7 @@ impl Render for Explorer {
                     cx.listener(|this, event: &gpui::MouseUpEvent, window, cx| {
                         this.release(!event.modifiers.modified(), window, cx);
                         this.end_resize(cx);
+                        this.end_preview_drag(cx);
                         this.menu_just_closed = false;
                         this.moving = false;
                         this.end_drag(cx);
@@ -1144,6 +1157,7 @@ impl Render for Explorer {
             .relative()
             .size_full()
             .child(content)
+            .children(self.quick_look(theme, window, cx))
             .children(self.wormhole.as_ref().map(|(panel, _)| panel.clone()))
             .children(self.path_dialog.as_ref().map(|(dialog, _)| dialog.clone()));
         frame(content, theme, window)

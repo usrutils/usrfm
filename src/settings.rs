@@ -16,6 +16,7 @@ pub const FILL: (f32, f32) = (0.05, 0.8);
 pub const ROW_HEIGHT: (f32, f32) = (26., 56.);
 pub const FONT_SIZE: (f32, f32) = (11., 18.);
 pub const COLUMN_WIDTH: (f32, f32) = (56., 600.);
+pub const PREVIEW_WIDTH: (f32, f32) = (220., 800.);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -40,6 +41,7 @@ pub struct Settings {
     pub open: Opening,
     pub keymap: Keymap,
     pub wormhole: Wormhole,
+    pub preview: Preview,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -320,6 +322,23 @@ pub struct Wormhole {
     pub relay: Option<String>,
 }
 
+/// The preview pane beside the files.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Preview {
+    pub pane: bool,
+    pub width: f32,
+}
+
+impl Default for Preview {
+    fn default() -> Self {
+        Self {
+            pane: false,
+            width: 320.,
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -339,6 +358,7 @@ impl Default for Settings {
             open: Opening::default(),
             keymap: Keymap::default(),
             wormhole: Wormhole::default(),
+            preview: Preview::default(),
         }
     }
 }
@@ -427,6 +447,7 @@ pub fn parse(text: &str) -> Result<Settings, String> {
     let look = &mut settings.appearance;
     look.row_height = limit(look.row_height, ROW_HEIGHT, 34.);
     look.font_size = limit(look.font_size, FONT_SIZE, 13.);
+    settings.preview.width = limit(settings.preview.width, PREVIEW_WIDTH, 320.);
     let columns = &mut settings.columns;
     for width in columns.widths.values_mut() {
         *width = limit(*width, COLUMN_WIDTH, 120.);

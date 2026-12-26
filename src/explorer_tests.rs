@@ -844,6 +844,25 @@ fn typing_jumps_to_a_name(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn space_belongs_to_the_name_while_typing(cx: &mut TestAppContext) {
+    let files = Files::new();
+    for name in ["my cat", "my dog"] {
+        fs::write(files.0.join("files").join(name), "").unwrap();
+    }
+    let (view, cx) = open(&files, files.page(""), cx);
+    let has_look = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        view.read_with(cx, |this, _| this.previews.look.is_some())
+    };
+    cx.simulate_keystrokes("m y space d");
+    assert!(!has_look(cx));
+    assert_eq!(selected(&view, cx), [3]);
+    cx.executor().advance_clock(crate::typing::BREAK * 2);
+    cx.simulate_keystrokes("space");
+    assert!(has_look(cx));
+}
+
+#[gpui::test]
 fn search_filters_and_looks_into_subfolders(cx: &mut TestAppContext) {
     let files = Files::new();
     fs::write(files.0.join("files/sub/deep/a-deep.txt"), "").unwrap();

@@ -38,6 +38,7 @@ impl Files {
         let state = State {
             can_open_as_root: true,
             hidden_shown: true,
+            pane_shown: false,
             keys: vec![(BuiltIn::Open, "Enter".into())],
         };
         let items = items(
@@ -99,6 +100,7 @@ fn standard_menu_fits_the_selection() {
         files.shown(&nodes, &["a.png", "sub"]),
         [
             "Open [Enter]",
+            "Preview",
             "Open in terminal",
             "Open as root",
             "--",
@@ -108,7 +110,7 @@ fn standard_menu_fits_the_selection() {
             "Send with Wormhole",
         ]
     );
-    assert_eq!(files.shown(&nodes, &["sub"])[1], "Open in new window");
+    assert_eq!(files.shown(&nodes, &["sub"])[2], "Open in new window");
     assert_eq!(
         files.shown(&nodes, &[]),
         [
@@ -121,6 +123,7 @@ fn standard_menu_fits_the_selection() {
             "--",
             "Select all",
             "Show hidden files *",
+            "Preview pane",
             "Refresh",
         ]
     );

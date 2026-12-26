@@ -41,6 +41,8 @@ actions!(
         ShowList,
         ShowGrid,
         ShowGallery,
+        QuickLook,
+        TogglePreviewPane,
         ToggleHidden,
         OpenSettings,
         SaveSettings
@@ -81,6 +83,7 @@ commands! {
         Open "open" "Open",
         OpenTerminal "terminal" "Open in terminal",
         NewWindow "new-window" "New window",
+        QuickLook "preview" "Preview",
         ShowMenu "menu" "Open the menu",
         CopyPath "copy-path" "Copy absolute path",
         CopyRelativePath "copy-relative-path" "Copy relative path",
@@ -108,6 +111,7 @@ commands! {
         ShowList "view-list" "List",
         ShowGrid "view-grid" "Grid",
         ShowGallery "view-gallery" "Gallery",
+        TogglePreviewPane "preview-pane" "Show preview pane",
         ToggleHidden "hidden" "Show hidden files",
     }
     "Settings" {

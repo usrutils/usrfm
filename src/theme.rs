@@ -8,6 +8,7 @@ use std::cell::Cell;
 
 use gpui::{App, Rgba, Window, WindowAppearance, rgb};
 
+use crate::highlight::Token;
 use crate::icon::Icon;
 use crate::settings::{Appearance, ThemeChoice};
 
@@ -90,6 +91,12 @@ impl Theme {
         theme
     }
 
+    /// Without the settings.
+    #[cfg(test)]
+    pub fn plain(dark: bool) -> Self {
+        if dark { Self::dark() } else { Self::light() }
+    }
+
     /// The accent when none is chosen.
     pub fn usrfm_green(dark: bool) -> Rgba {
         if dark { Self::dark() } else { Self::light() }.accent
@@ -136,6 +143,18 @@ impl Theme {
             orange: rgb(0x9e511e),
             yellow: rgb(0x7f6612),
             blue: rgb(0x0068a5),
+        }
+    }
+
+    /// The color of a part of source code. Does not depend on the chosen accent.
+    pub fn of_code(&self, token: Token) -> Rgba {
+        match token {
+            Token::Comment => self.muted,
+            Token::Text => Self::usrfm_green(self.dark),
+            Token::Number => self.orange,
+            Token::Keyword => self.violet,
+            Token::Name => self.blue,
+            Token::Type => self.yellow,
         }
     }
 

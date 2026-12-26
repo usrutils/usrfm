@@ -43,6 +43,15 @@ show_for = "selection"
 "#,
     ),
     (
+        "12-preview.toml",
+        r#"# Shows the selected file or folder in large.
+name = "Preview"
+action = "preview"
+icon = "visible"
+show_for = "selection"
+"#,
+    ),
+    (
         "15-open-in-new-window.toml",
         r#"# Opens the folder in a second window.
 name = "Open in new window"
@@ -137,6 +146,14 @@ show_for = "empty"
 "#,
     ),
     (
+        "77-preview-pane.toml",
+        r#"# Shows or hides the preview beside the files.
+name = "Preview pane"
+action = "toggle-preview-pane"
+show_for = "empty"
+"#,
+    ),
+    (
         "80-refresh.toml",
         r#"# Reads the open folder again.
 name = "Refresh"
@@ -181,6 +198,8 @@ built_ins! {
     Refresh => "refresh",
     Send => "send-with-wormhole",
     Receive => "receive-with-wormhole",
+    Preview => "preview",
+    TogglePreviewPane => "toggle-preview-pane",
     Separator => "separator",
 }
 
@@ -190,6 +209,8 @@ pub struct State {
     /// Sets the check mark of `ToggleHidden`.
     pub hidden_shown: bool,
     pub can_open_as_root: bool,
+    /// Sets the check mark of `TogglePreviewPane`.
+    pub pane_shown: bool,
     /// Shortcuts as shown on the right.
     pub keys: Vec<(BuiltIn, SharedString)>,
 }
@@ -648,7 +669,11 @@ fn built_in(action: BuiltIn, entry: &Entry, state: &State, on_built_in: OnBuiltI
         on_built_in(action, window, cx);
     })
     .icon(entry.icon)
-    .checked(action == BuiltIn::ToggleHidden && state.hidden_shown);
+    .checked(match action {
+        BuiltIn::ToggleHidden => state.hidden_shown,
+        BuiltIn::TogglePreviewPane => state.pane_shown,
+        _ => false,
+    });
     match state.keys.iter().find(|(known, _)| *known == action) {
         Some((_, keys)) => item.keys(keys.clone()),
         None => item,

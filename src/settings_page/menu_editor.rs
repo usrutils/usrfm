@@ -157,6 +157,16 @@ fn about(action: BuiltIn) -> (&'static str, Option<Icon>, &'static str) {
             Some(Icon::Terminal),
             "Opens your terminal in the folder.",
         ),
+        BuiltIn::Preview => (
+            "Preview",
+            Some(Icon::Visible),
+            "Shows the selected file in large.",
+        ),
+        BuiltIn::TogglePreviewPane => (
+            "Preview pane",
+            None,
+            "Shows or hides the preview beside the files.",
+        ),
         BuiltIn::OpenAsRoot => (
             "Open as root",
             Some(Icon::Lock),
