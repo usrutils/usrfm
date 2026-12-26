@@ -3,20 +3,24 @@ SPDX-FileCopyrightText: 2026 Arne K.
 SPDX-License-Identifier: EUPL-1.2
 -->
 
-Write here what is new.
+<!-- Write here what is new. -->
 
-## Files
+## Download
 
-| System | File |
-|---|---|
-| Debian 12, Ubuntu 22.04 and newer | `.deb` |
-| Fedora | `.rpm` |
-| Other Linux with glibc 2.35 or newer | `usrfm-@VERSION@-linux-….tar.gz` |
-| macOS 12 and newer | `.dmg`: aarch64 for Apple processors, x86_64 for Intel |
-| Windows | `usrfm-@VERSION@-windows-x86_64.zip` |
+| System | Installer | Portable |
+|---|---|---|
+| **Windows** 10 and 11 | [Setup](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-windows-x86_64-setup.exe) | [.zip](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-windows-x86_64-portable.zip) |
+| **macOS** 12 and newer, Apple processor | [.dmg](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-macos-aarch64.dmg) | [.zip](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-macos-aarch64-portable.zip) |
+| **macOS** 12 and newer, Intel | [.dmg](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-macos-x86_64.dmg) | [.zip](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-macos-x86_64-portable.zip) |
+| **Linux**, x86_64 | [.deb](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-linux-x86_64.deb), [.rpm](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-linux-x86_64.rpm) | [.tar.gz](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-linux-x86_64-portable.tar.gz) |
+| **Linux**, aarch64 | [.deb](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-linux-aarch64.deb), [.rpm](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-linux-aarch64.rpm) | [.tar.gz](https://github.com/usrutils/usrfm/releases/download/@VERSION@/usrfm-@VERSION@-linux-aarch64-portable.tar.gz) |
 
-usrfm is tested on Linux. Nobody has tried the files for macOS and Windows yet. They are not signed by a developer that Apple or Microsoft know, so both systems warn before the first start.
+On Linux and macOS this works too:
 
-`SHA256SUMS` has the checksum of every file. In the folder with your download, run `sha256sum -c --ignore-missing SHA256SUMS`.
+```sh
+curl -fsSL https://github.com/usrutils/usrfm/raw/main/packaging/install.sh | sh
+```
 
-[What the letters in the version mean](https://github.com/usrutils/usrfm/blob/main/docs/versions.md)
+Most testing so far was on Linux, which needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36). The files for Windows and macOS are not signed, so both systems block the first start. [This is how to open them](https://fm.usrutils.org/guide/install/).
+
+`SHA256SUMS` has the checksum of every file. [What the letters in the version mean](https://github.com/usrutils/usrfm/blob/main/docs/versions.md).

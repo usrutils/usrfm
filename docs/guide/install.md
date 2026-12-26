@@ -5,17 +5,17 @@ SPDX-License-Identifier: CC-BY-NC-4.0
 
 # Install usrfm
 
-There is no finished download yet, so you build usrfm from its source code. You need [Rust](https://rustup.rs), Git, and the [system packages for GPUI](https://gpui.rs/get-started), the UI framework that usrfm uses.
+All files are on the [releases page](https://github.com/usrutils/usrfm/releases) on GitHub. If you want to look first, take a [portable version](#portable).
 
 ## Linux
 
+This downloads usrfm, compares its checksum and installs it for your user, without root rights:
+
 ```sh
-git clone https://github.com/usrutils/usrfm
-cd usrfm
-tools/install-linux.sh
+curl -fsSL https://github.com/usrutils/usrfm/raw/main/packaging/install.sh | sh
 ```
 
-The script builds usrfm and installs it for your user, without root rights:
+Run it again to update. It writes three files:
 
 | File | What it is |
 |---|---|
@@ -23,14 +23,9 @@ The script builds usrfm and installs it for your user, without root rights:
 | `~/.local/share/applications/org.usrutils.usrfm.desktop` | The entry in your app menu |
 | `~/.local/share/icons/hicolor/scalable/apps/org.usrutils.usrfm.svg` | The icon |
 
-The first build takes a while because it also compiles GPUI. If `~/.local/bin` is not in your `PATH`, the script tells you.
+For Debian and Ubuntu there is a `.deb`, for Fedora an `.rpm`. Install the downloaded file with `sudo apt install ./FILE.deb` or `sudo dnf install ./FILE.rpm`. To update, install the newer file.
 
-Another place works too, and so does a program that you have built already:
-
-```sh
-PREFIX=/opt/usrfm tools/install-linux.sh
-tools/install-linux.sh target/release/usrfm
-```
+usrfm needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later. There are builds for x86_64 and aarch64.
 
 ### Default file manager
 
@@ -40,36 +35,33 @@ The script keeps the default file manager you had. To open folders from other pr
 xdg-mime default org.usrutils.usrfm.desktop inode/directory
 ```
 
-### Coming with the first release
+## Windows
 
-None of these work yet. They are planned for the first release:
+Download `usrfm-…-windows-x86_64-setup.exe` and open it. It installs usrfm for your user, without administrator rights. If you want, it also adds "Open in usrfm" to the right-click menu of folders and the command `usrfm` to your terminal.
 
-| For | Command |
-|---|---|
-| Arch Linux | `paru -S usrfm-bin` |
-| Debian, Ubuntu, Fedora | A `.deb` and an `.rpm` file to download |
-| Other Linux systems | A script that downloads the program and checks it |
-| Nix | `nix run github:usrutils/usrfm` |
+The file is not signed, so Windows may say that it protected your PC. Choose **More info** and then **Run anyway**.
 
-Programs from a release need glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later.
+## macOS
 
-## macOS and Windows
+Download the `.dmg`, open it, and drag usrfm into Applications. Take `aarch64` for a Mac with an Apple processor and `x86_64` for one with an Intel processor. usrfm needs macOS 12 or newer.
 
-usrfm has code for both systems, but nobody has built it there yet. If you want to try:
+The app is not signed by a developer that Apple knows, so macOS blocks the first start. Open **System Settings > Privacy & Security**, scroll down to the message about usrfm and click **Open Anyway**.
 
-```sh
-git clone https://github.com/usrutils/usrfm
-cd usrfm
-cargo run --release
-```
+The script for Linux works on a Mac too, and macOS does not block what it installs.
 
-Please [write an issue](https://github.com/usrutils/usrfm/issues) about how it went.
+Most testing so far was on Linux. If something is wrong on Windows or macOS, please [write an issue](https://github.com/usrutils/usrfm/issues).
 
-## Before you use it every day
+## Portable
 
-Copying, moving and deleting are tested, but few people have used usrfm so far. Keep a backup of your files. The letters at the end of a [version](../versions.md) say how far you can trust it.
+The files with `portable` in their name need no installation. Unpack one and start usrfm from its folder. Its settings and everything else it writes go into the folder `usrfm-data` next to it, so you can move both to another computer.
 
-These extra programs are optional:
+Passwords of servers are the exception. They are in the password store of each computer.
+
+A folder with the name `usrfm-data` next to any other usrfm makes that one portable too. On macOS it belongs next to `usrfm.app`. macOS only finds it after you have moved the app once in Finder.
+
+## Extra programs
+
+These are optional:
 
 | Program | For |
 |---|---|
@@ -77,16 +69,23 @@ These extra programs are optional:
 | Git | The Git column |
 | `pkexec` | "Open as root" on Linux |
 
-## Update
+## Build it from source
+
+You need [Rust](https://rustup.rs), Git, and the [system packages for GPUI](https://gpui.rs/get-started), the UI framework that usrfm uses.
 
 ```sh
+git clone https://github.com/usrutils/usrfm
 cd usrfm
-git pull
-tools/install-linux.sh
+cargo run --release
 ```
 
-Your settings stay as they are.
+On Linux, `tools/install-linux.sh` builds usrfm and installs it to the same places as the script above. The first build takes a while because it also compiles GPUI.
 
 ## Remove
 
-Delete the three files from the table above. [Files and privacy](../reference/files.md) lists the folders with your settings and the cache.
+- **Script:** `curl -fsSL https://github.com/usrutils/usrfm/raw/main/packaging/install.sh | sh -s -- --uninstall`
+- **Windows:** like every other program, in the Windows settings under **Apps**
+- **macOS:** move usrfm from Applications to the trash
+- **.deb and .rpm:** `sudo apt remove usrfm` or `sudo dnf remove usrfm`
+
+Your settings stay. [Files and privacy](../reference/files.md) lists the folders with them and with the cache.

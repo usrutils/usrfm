@@ -43,7 +43,7 @@ Please test the app too, and not only `cargo run`. macOS treats a program from a
 
 The app from a release is not signed by a developer that Apple knows, so macOS blocks the first start.
 
-1. Unpack `usrfm-…-macos-aarch64.app.zip` (Apple processor) or `usrfm-…-macos-x86_64.app.zip` (Intel), and move usrfm to Applications.
+1. Open `usrfm-…-macos-aarch64.dmg` (Apple processor) or `usrfm-…-macos-x86_64.dmg` (Intel), and drag usrfm into Applications.
 2. Open it. macOS says that it cannot check it. Click **Done**, not "Move to Trash".
 3. Open **System Settings > Privacy & Security**, scroll down to the message about usrfm, and click **Open Anyway**.
 

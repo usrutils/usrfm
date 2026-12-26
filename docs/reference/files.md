@@ -15,6 +15,8 @@ SPDX-License-Identifier: CC-BY-NC-4.0
 | State | `~/.local/state/usrutils/usrfm` | `~/Library/Application Support/usrutils/usrfm` | `%LOCALAPPDATA%\usrutils\usrfm` |
 | Cache | `~/.cache/usrutils/usrfm` | `~/Library/Caches/usrutils/usrfm` | `%LOCALAPPDATA%\usrutils\usrfm\cache` |
 
+A [portable usrfm](../guide/install.md#portable) keeps all of it in the folder `usrfm-data` next to the program.
+
 In the settings folder:
 
 | | |
