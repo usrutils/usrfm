@@ -534,3 +534,38 @@ fn adds_folders_from_the_file_menu(cx: &mut TestAppContext) {
     wait(cx, |cx| shown(&view, cx).len() == 4);
     assert_eq!(shown(&view, cx)[1], "- two");
 }
+
+#[gpui::test]
+fn clouds_have_a_section_when_there_are_any(cx: &mut TestAppContext) {
+    let dir = Dir::new(&[("1-a.toml", "two")]);
+    let (view, cx) = open(&dir, Page::Computer, cx);
+    assert!(cx.debug_bounds("section clouds").is_none());
+    let path = dir.place("one");
+    view.update(cx, |this, cx| {
+        this.clouds = vec![crate::places::Place {
+            name: "Nextcloud".into(),
+            path: path.clone(),
+            icon: Icon::Nextcloud,
+        }];
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(shown(&view, cx), ["- a", "personal", "clouds", "disks"]);
+    assert!(cx.debug_bounds("folder Nextcloud").is_some());
+    click(cx, "side Nextcloud");
+    view.read_with(cx, |this, _| {
+        assert!(this.page == Page::Folder(path.clone()))
+    });
+
+    // In the sidebar by hand, it keeps its name and logo.
+    view.update(cx, |this, cx| this.add_to_sidebar(&path, None, 9, cx));
+    cx.run_until_parked();
+    assert_eq!(shown(&view, cx)[1], "- Nextcloud");
+    let icon = view.read_with(cx, |this, _| this.place_icon(&this.own.files.items[1]));
+    assert_eq!(icon, Icon::Nextcloud);
+
+    // The order of the sections is kept.
+    view.update(cx, |this, cx| this.move_section("clouds", "personal", cx));
+    cx.run_until_parked();
+    assert_eq!(shown(&view, cx)[2..], ["clouds", "personal", "disks"]);
+}

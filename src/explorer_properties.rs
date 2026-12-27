@@ -14,8 +14,8 @@ impl Explorer {
         dir: &Path,
         cx: &mut Context<Self>,
     ) {
-        let folders = self.folders.iter();
-        let folders = folders.map(|place| (place.name.into(), place.path.clone(), place.icon));
+        let folders = self.folders.iter().chain(&self.clouds);
+        let folders = folders.map(|place| (place.name.clone(), place.path.clone(), place.icon));
         let disks = self.disks.iter();
         let disks = disks.map(|disk| (disk.name.clone().into(), disk.path.clone(), Icon::Disk));
         let start = Start {

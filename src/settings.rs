@@ -524,7 +524,7 @@ impl Default for Columns {
 impl Default for Sidebar {
     fn default() -> Self {
         Self {
-            sections: vec!["personal".into(), "disks".into()],
+            sections: vec!["personal".into(), "clouds".into(), "disks".into()],
             collapsed: Vec::new(),
             hidden: Vec::new(),
             order: Vec::new(),

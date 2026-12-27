@@ -10,6 +10,7 @@ mod archive_panel;
 #[cfg(target_os = "linux")]
 mod autostart;
 mod cli;
+mod clouds;
 mod custom_menu;
 #[cfg(target_os = "linux")]
 mod default_app;

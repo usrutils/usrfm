@@ -10,7 +10,7 @@ use gpui::{
 };
 
 use super::explorer_menu::with;
-use super::view::{DISKS, Dragged, PERSONAL, disk_icon, disk_part};
+use super::view::{CLOUDS, DISKS, Dragged, PERSONAL, disk_icon, disk_part};
 use super::*;
 use crate::custom_menu::shown_name;
 use crate::menu::Item as MenuItem;
@@ -257,12 +257,16 @@ impl Explorer {
             let usual = Self::server_icon(item).unwrap_or(Icon::Computer);
             return entry.icon.unwrap_or(usual);
         };
-        let folder = self.folders.iter().find(|place| place.path == *path);
+        let folder = self.known_place(path);
+        let guessed = path
+            .file_name()
+            .and_then(|name| Icon::for_folder(&name.to_string_lossy()));
         let disk = self.disks.iter().find(|disk| disk.path == *path);
         entry
             .icon
             .or(folder.map(|place| place.icon))
             .or(disk.map(disk_icon))
+            .or(guessed)
             .unwrap_or(Icon::Folder)
     }
 
@@ -270,7 +274,12 @@ impl Explorer {
 
     /// Ids of all sections from top to bottom, with the names that sort them.
     fn sorted_sections(&self) -> Vec<(String, String)> {
-        let built_in = files::numbered(&self.settings.sidebar.sections, &[PERSONAL, DISKS]);
+        // Without a cloud, there is nothing to show or to move.
+        let known: &[&str] = match self.clouds.is_empty() {
+            true => &[PERSONAL, DISKS],
+            false => &[PERSONAL, CLOUDS, DISKS],
+        };
+        let built_in = files::numbered(&self.settings.sidebar.sections, known);
         let built_in = built_in.into_iter();
         let mut sections: Vec<(String, String)> = built_in
             .map(|name| (shown_name(&name).to_string(), name))
@@ -386,11 +395,11 @@ impl Explorer {
         cx: &mut Context<Self>,
     ) {
         let disk = self.disks.iter().find(|disk| disk.path == path);
-        let place = self.folders.iter().find(|place| place.path == path);
+        let place = self.known_place(path);
         let last = path.file_name().unwrap_or(path.as_os_str());
         let name = disk
             .map(|disk| disk.name.clone())
-            .or(place.map(|place| place.name.into()))
+            .or(place.map(|place| place.name.to_string()))
             .unwrap_or_else(|| last.to_string_lossy().into_owned());
         let entry = Place {
             name: name.replace(char::is_control, " "),
@@ -1202,12 +1211,19 @@ impl Explorer {
             .child(div().flex().gap(px(8.)).child(keep).child(remove))
     }
 
-    /// The name of a section, and the icon of a category.
+    /// The name and icon of a section. A category only has the icon the user chose.
     pub fn section_label(&self, id: &str) -> (String, Option<Icon>) {
         let category = category_of(id).and_then(|dir| self.own.files.category(dir));
         match category {
             Some(category) => (category.name.clone(), category.icon),
-            None => (super::view::section_name(id), None),
+            None => {
+                let icon = match id {
+                    PERSONAL => Icon::User,
+                    CLOUDS => Icon::Cloud,
+                    _ => Icon::Disk,
+                };
+                (super::view::section_name(id), Some(icon))
+            }
         }
     }
 
@@ -1233,7 +1249,7 @@ pub fn removal_text(category: &files::Category) -> String {
 }
 
 /// Icons that make sense for a folder, with their names.
-pub const PLACE_ICONS: [(Icon, &str); 17] = [
+pub const PLACE_ICONS: [(Icon, &str); 48] = [
     (Icon::Folder, "Folder"),
     (Icon::Home, "House"),
     (Icon::Desktop, "Desktop"),
@@ -1251,6 +1267,37 @@ pub const PLACE_ICONS: [(Icon, &str); 17] = [
     (Icon::Computer, "Computer"),
     (Icon::Disk, "Disk"),
     (Icon::Usb, "USB drive"),
+    (Icon::Cloud, "Cloud"),
+    (Icon::Server, "Server"),
+    (Icon::User, "Person"),
+    (Icon::Star, "Star"),
+    (Icon::Heart, "Heart"),
+    (Icon::Work, "Work"),
+    (Icon::Games, "Games"),
+    (Icon::Book, "Book"),
+    (Icon::Camera, "Camera"),
+    (Icon::Phone, "Phone"),
+    (Icon::School, "School"),
+    (Icon::Globe, "Globe"),
+    (Icon::Key, "Key"),
+    (Icon::Calendar, "Calendar"),
+    (Icon::Mail, "Mail"),
+    (Icon::Chat, "Chat"),
+    (Icon::Art, "Art"),
+    (Icon::Tools, "Tools"),
+    (Icon::Money, "Money"),
+    (Icon::Package, "Package"),
+    (Icon::Branch, "Git branch"),
+    (Icon::Nextcloud, "Nextcloud"),
+    (Icon::OwnCloud, "ownCloud"),
+    (Icon::Dropbox, "Dropbox"),
+    (Icon::GoogleDrive, "Google Drive"),
+    (Icon::OneDrive, "OneDrive"),
+    (Icon::ICloud, "iCloud"),
+    (Icon::BoxCloud, "Box"),
+    (Icon::Mega, "MEGA"),
+    (Icon::ProtonDrive, "Proton Drive"),
+    (Icon::Seafile, "Seafile"),
 ];
 
 /// The line that shows where something dragged would go.

@@ -403,11 +403,13 @@ impl Explorer {
     ) -> Stateful<Div> {
         let id = self.tabs.all[ix].id;
         let is_open = ix == self.tabs.active;
-        let place = |path: &PathBuf| self.folders.iter().find(|place| place.path == *path);
         let (icon, note) = match page {
             Page::Computer => (Icon::Computer, None),
             Page::Settings => (Icon::Settings, None),
-            Page::Folder(path) => (place(path).map_or(Icon::Folder, |p| p.icon), Some(path)),
+            Page::Folder(path) => (
+                self.known_place(path).map_or(Icon::Folder, |p| p.icon),
+                Some(path),
+            ),
             Page::Remote(path) => (Icon::Folder, Some(path)),
         };
         let color = if is_open { theme.accent } else { theme.muted };

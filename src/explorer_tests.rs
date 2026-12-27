@@ -305,8 +305,8 @@ fn adds_and_removes_programs(cx: &mut TestAppContext) {
 fn hides_and_moves_parts_of_the_sidebar(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, Page::Settings, cx);
-    let place = |name| Place {
-        name,
+    let place = |name: &'static str| Place {
+        name: name.into(),
         path: PathBuf::from(format!("/{name}")),
         icon: crate::icon::Icon::Folder,
     };

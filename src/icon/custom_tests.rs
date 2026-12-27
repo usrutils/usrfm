@@ -139,20 +139,20 @@ fn reads_pack_toml() {
         .write("filled/home.svg", &svg(3, "#000"))
         .write("crab.svg", &svg(4, "red"))
         .write("box.svg", &svg(5, "#000"));
-    // The folder is listed, and the archive is found because box is a known name.
+    // The folder is listed. The archive and the package are found because box is a known name.
     let info = check_pack(&dir.0).unwrap();
     assert_eq!(info.problems, Vec::<String>::new());
     assert_eq!(info.name, "Berries");
     assert_eq!(info.author.as_deref(), Some("Mia"));
     assert_eq!(info.license.as_deref(), Some("CC0-1.0"));
     assert_eq!(info.url.as_deref(), Some("https://example.org"));
-    assert_eq!((info.format, info.found, info.own), (PACK_TOML, 2, 4));
+    assert_eq!((info.format, info.found, info.own), (PACK_TOML, 3, 4));
     assert_eq!(
         (info.styles, info.style),
         (vec!["Line".into(), "Filled".into()], "Line".into())
     );
     // The main file works as well as the folder.
-    assert_eq!(check_pack(&dir.0.join("pack.toml")).unwrap().found, 2);
+    assert_eq!(check_pack(&dir.0.join("pack.toml")).unwrap().found, 3);
 
     let filled = read(&dir.0, "Filled").unwrap();
     assert_eq!(&*filled.icons[&Icon::Folder], svg(2, "#000"));

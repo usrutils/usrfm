@@ -474,6 +474,11 @@ impl Explorer {
                 "Your folders",
                 "Home, Desktop, Documents and so on",
             ),
+            (
+                "clouds",
+                "Cloud",
+                "Folders of Nextcloud, Dropbox and others, when there are any",
+            ),
             ("pinned", "Pinned", "Folders you added to the sidebar"),
             ("recent", "Recent folders", "Folders you opened last"),
             ("files", "Recent files", "Files you opened last"),

@@ -13,6 +13,7 @@ use crate::theme::Theme;
 use crate::widgets::{heading, keyboard, mono, setting_row, settings_panel, switch};
 
 const PERSONAL: &str = "personal";
+const CLOUDS: &str = "clouds";
 const DISKS: &str = "disks";
 
 /// Something that can be hidden and moved, as it is named in the settings.
@@ -46,9 +47,13 @@ fn ordered<T: Clone + PartialEq>(all: &[T], order: &[T]) -> Vec<T> {
 
 impl Explorer {
     fn sidebar_entries(&self, section: &str) -> Vec<Entry> {
-        let all: Vec<Entry> = if section == PERSONAL {
-            let folders = self.folders.iter().map(|place| Entry {
-                name: place.name.into(),
+        let all: Vec<Entry> = if section != DISKS {
+            let places = match section {
+                CLOUDS => &self.clouds,
+                _ => &self.folders,
+            };
+            let folders = places.iter().map(|place| Entry {
+                name: place.name.to_string(),
                 path: place.path.clone(),
                 icon: place.icon,
             });
@@ -83,7 +88,7 @@ impl Explorer {
             }
             Part::Entry(path) => {
                 let mut order = Vec::new();
-                for section in [PERSONAL, DISKS] {
+                for section in [PERSONAL, CLOUDS, DISKS] {
                     let entries = self.sidebar_entries(section).into_iter();
                     let mut paths: Vec<_> = entries.map(|entry| entry.path).collect();
                     move_one(&mut paths, |entry| entry == path, down);
@@ -114,10 +119,10 @@ impl Explorer {
                 panels.push(panel);
                 continue;
             }
-            let title = if section == PERSONAL {
-                user_name()
-            } else {
-                "Disks".into()
+            let title = match section.as_str() {
+                PERSONAL => user_name(),
+                CLOUDS => "Cloud".into(),
+                _ => "Disks".into(),
             };
             let part = Part::Section(section.clone());
             let shown = !self.settings.sidebar.hidden.contains(&part.id());

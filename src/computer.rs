@@ -6,7 +6,7 @@
 use gpui::{AnyElement, Div, FontWeight, MouseDownEvent, SharedString, Stateful};
 
 use super::view::{
-    DISKS, FILES, OVERVIEW, PARTS, PERSONAL, PINNED, RECENT, disk_icon, section_name,
+    CLOUDS, DISKS, FILES, OVERVIEW, PARTS, PERSONAL, PINNED, RECENT, disk_icon, section_name,
 };
 use super::*;
 use crate::format;
@@ -23,9 +23,14 @@ impl Explorer {
         for place in self.sorted_folders() {
             folders = folders.child(self.folder_tile(place, theme, cx));
         }
+        let mut clouds = div().flex().flex_wrap().gap(px(10.));
+        for place in self.sorted_clouds() {
+            clouds = clouds.child(self.folder_tile(place, theme, cx));
+        }
         // Empty tiles keep those in the last row as wide as the others.
         let spacer = || div().flex_grow(1.).flex_basis(px(180.)).max_w(px(300.));
         folders = folders.children((0..4).map(|_| spacer()));
+        clouds = clouds.children((0..4).map(|_| spacer()));
         let shows = |id: &str, has_content: bool| has_content && !self.is_hidden_here(id);
         if PARTS.iter().all(|id| self.is_hidden_here(id)) {
             return self.empty_computer(theme, cx);
@@ -34,6 +39,9 @@ impl Explorer {
         let mut below = Vec::new();
         if shows(PERSONAL, true) {
             below.push(self.part(PERSONAL, folders, theme, cx));
+        }
+        if shows(CLOUDS, !self.clouds.is_empty()) {
+            below.push(self.part(CLOUDS, clouds, theme, cx));
         }
         let pinned = self.pinned(theme, cx);
         if shows(PINNED, !pinned.is_empty()) {
@@ -265,7 +273,7 @@ impl Explorer {
                         div()
                             .truncate()
                             .font_weight(FontWeight::BOLD)
-                            .child(place.name),
+                            .child(place.name.clone()),
                     )
                     .child(
                         mono(

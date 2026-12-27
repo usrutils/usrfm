@@ -20,6 +20,7 @@ use crate::widgets::{chevron, mono, no_drag, ring, tip};
 pub(super) const SIDEBAR: f32 = 228.;
 /// Ids of the sidebar sections in the settings file.
 pub(super) const PERSONAL: &str = "personal";
+pub(super) const CLOUDS: &str = "clouds";
 pub(super) const DISKS: &str = "disks";
 /// Only on the My PC page.
 pub(super) const RECENT: &str = "recent";
@@ -27,7 +28,7 @@ pub(super) const FILES: &str = "files";
 pub(super) const PINNED: &str = "pinned";
 pub(super) const OVERVIEW: &str = "overview";
 /// What the My PC page can show, in this order.
-pub(super) const PARTS: [&str; 6] = [OVERVIEW, DISKS, PERSONAL, PINNED, RECENT, FILES];
+pub(super) const PARTS: [&str; 7] = [OVERVIEW, DISKS, PERSONAL, CLOUDS, PINNED, RECENT, FILES];
 const CRUMBS_SHOWN: usize = 5;
 /// The sidebar and all buttons in the title bar.
 const BESIDE_CRUMBS: f32 = 690.;
@@ -378,6 +379,16 @@ impl Explorer {
         self.sorted(&self.folders, |place| &place.path)
     }
 
+    pub(super) fn sorted_clouds(&self) -> Vec<&Place> {
+        self.sorted(&self.clouds, |place| &place.path)
+    }
+
+    /// A folder of the user or a cloud.
+    pub(super) fn known_place(&self, path: &Path) -> Option<&Place> {
+        let mut places = self.folders.iter().chain(&self.clouds);
+        places.find(|place| place.path == path)
+    }
+
     pub(super) fn sorted_disks(&self) -> Vec<&Disk> {
         self.sorted(&self.disks, |disk| &disk.path)
     }
@@ -405,7 +416,9 @@ impl Explorer {
         let mut order = self.settings.sidebar.order.clone();
         let folders = self.sorted_folders().into_iter().map(|place| &place.path);
         let disks = self.sorted_disks().into_iter().map(|disk| &disk.path);
+        let clouds = self.sorted_clouds().into_iter().map(|place| &place.path);
         let missing: Vec<_> = folders
+            .chain(clouds)
             .chain(disks)
             .filter(|p| !order.contains(p))
             .cloned()
@@ -448,12 +461,16 @@ impl Explorer {
             let mut items = Vec::new();
             if let Some(category) = category_of(id) {
                 items = self.own_entries(Some(category), theme, cx);
-            } else if id == PERSONAL {
-                for place in self.sorted_folders() {
+            } else if id != DISKS {
+                let (section, places) = match id {
+                    CLOUDS => (CLOUDS, self.sorted_clouds()),
+                    _ => (PERSONAL, self.sorted_folders()),
+                };
+                for place in places {
                     let page = Page::Folder(place.path.clone());
-                    let item = self.sidebar_item(place.name.into(), place.icon, page, theme, cx);
-                    let name = place.name.into();
-                    let item = self.movable(item, PERSONAL, name, &place.path, theme, cx);
+                    let item = self.sidebar_item(place.name.clone(), place.icon, page, theme, cx);
+                    let name = place.name.clone();
+                    let item = self.movable(item, section, name, &place.path, theme, cx);
                     items.push(item.into_any_element());
                 }
             } else {
@@ -638,6 +655,7 @@ pub(super) fn moved<T: PartialEq>(mut items: Vec<T>, item: &T, target: &T) -> Ve
 
 pub(super) fn section_name(id: &str) -> String {
     match id {
+        CLOUDS => "Cloud".into(),
         DISKS => "Disks".into(),
         RECENT => "Recent folders".into(),
         FILES => "Recent files".into(),

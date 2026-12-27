@@ -6,13 +6,14 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use gpui::SharedString;
 use sysinfo::Disks;
 
 use crate::icon::Icon;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Place {
-    pub name: &'static str,
+    pub name: SharedString,
     pub path: PathBuf,
     pub icon: Icon,
 }
@@ -73,7 +74,11 @@ pub fn user_folders() -> Vec<Place> {
         let path = path?;
         // A folder that is turned off in xdg-user-dirs points to the home folder.
         let is_extra_home = name != "Home" && Some(&path) == home.as_ref();
-        (!is_extra_home && path.is_dir()).then_some(Place { name, path, icon })
+        (!is_extra_home && path.is_dir()).then(|| Place {
+            name: name.into(),
+            path,
+            icon,
+        })
     })
     .collect()
 }

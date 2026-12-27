@@ -11,7 +11,7 @@ mod linux;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use gpui::{AnyElement, Rgba, Svg, prelude::*, px, svg};
 use serde::Deserialize;
@@ -50,9 +50,46 @@ icons! {
     Hidden => "hidden", Home => "home", Info => "info", Lock => "lock", Menu => "menu", Music => "music", Paste => "paste", Pictures => "pictures",
     Refresh => "refresh", Rename => "rename", Search => "search", Settings => "settings", Terminal => "terminal", Text => "text", Trash => "trash", Up => "up", Usb => "usb",
     Videos => "videos", Visible => "visible", Window => "window",
+    // For folders in the sidebar.
+    Cloud => "cloud", Server => "server", User => "user", Star => "star", Heart => "heart", Work => "work", Games => "games", Book => "book", Camera => "camera", Phone => "phone", School => "school", Globe => "globe", Key => "key", Calendar => "calendar", Mail => "mail", Chat => "chat", Art => "art", Tools => "tools", Money => "money", Package => "package", Branch => "branch",
+    // Logos of cloud services. All packs have the same ones.
+    Nextcloud => "nextcloud", OwnCloud => "owncloud", Dropbox => "dropbox", GoogleDrive => "google-drive", OneDrive => "onedrive", ICloud => "icloud", BoxCloud => "box-cloud", Mega => "mega", ProtonDrive => "proton-drive", Seafile => "seafile",
 }
 
 impl Icon {
+    /// The logo of a cloud service, or a plain cloud.
+    pub fn is_cloud(self) -> bool {
+        self == Self::Cloud || BRANDS.contains_key(self.name())
+    }
+
+    /// Picks an icon from the name of a folder, in English and German.
+    pub fn for_folder(name: &str) -> Option<Self> {
+        Some(match name.to_lowercase().as_str() {
+            "code" | "projects" | "projekte" | "source" | "src" | "dev" | "development" => {
+                Self::Code
+            }
+            "git" | "repos" | "repositories" => Self::Branch,
+            "games" | "spiele" | "steam" => Self::Games,
+            "work" | "arbeit" | "office" | "büro" => Self::Work,
+            "school" | "schule" | "uni" | "university" | "studium" => Self::School,
+            "books" | "bücher" | "ebooks" => Self::Book,
+            "photos" | "fotos" | "camera" | "kamera" | "dcim" => Self::Camera,
+            "pictures" | "bilder" | "images" | "wallpapers" | "screenshots" => Self::Pictures,
+            "music" | "musik" => Self::Music,
+            "videos" | "movies" | "filme" => Self::Videos,
+            "documents" | "dokumente" => Self::Documents,
+            "downloads" => Self::Downloads,
+            "art" | "design" | "drawings" | "zeichnungen" => Self::Art,
+            "finance" | "finanzen" | "invoices" | "rechnungen" | "taxes" | "steuer" => Self::Money,
+            "mail" | "mails" => Self::Mail,
+            "tools" | "bin" | "scripts" | "skripte" => Self::Tools,
+            "backup" | "backups" | "archive" | "archiv" => Self::Archive,
+            "server" | "servers" => Self::Server,
+            "cloud" => Self::Cloud,
+            _ => return None,
+        })
+    }
+
     /// Picks an icon from the file extension.
     pub fn for_file(name: &Path) -> Self {
         let extension = name
@@ -91,10 +128,20 @@ pub struct Style {
     icons: HashMap<String, String>,
 }
 
+/// Logos, by the name of the icon.
+static BRANDS: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
+    let json = include_str!("../assets/icons/brands.json");
+    serde_json::from_str(json).expect("bundled logos are valid")
+});
+
 impl Style {
+    fn get(&self, name: &str) -> Option<&String> {
+        self.icons.get(name).or_else(|| BRANDS.get(name))
+    }
+
     /// Draws the icon as the pack has it, without any settings.
     pub fn draw(&self, icon: Icon, size: f32, color: Rgba) -> Option<Svg> {
-        let svg = self.icons.get(icon.name())?;
+        let svg = self.get(icon.name())?;
         Some(draw(svg.as_bytes(), size, color))
     }
 }
@@ -235,7 +282,7 @@ impl IconSet {
         set.error = error;
         let fallback = packs[0].style("Bold");
         for &icon in Icon::ALL {
-            if let Some(svg) = fallback.icons.get(icon.name()) {
+            if let Some(svg) = fallback.get(icon.name()) {
                 let drawing = set.drawings.entry(icon);
                 drawing.or_insert_with(|| Drawing::bundled(svg));
             }
@@ -261,7 +308,7 @@ impl IconSet {
                 })
             } else if let Some((pack, other)) = source.split_once(':') {
                 let pack = packs.iter().find(|known| known.id == pack);
-                let svg = pack.and_then(|pack| pack.style(style).icons.get(other));
+                let svg = pack.and_then(|pack| pack.style(style).get(other));
                 svg.map(|svg| Drawing::bundled(&self.adjust.apply(svg)))
                     .ok_or_else(|| "no pack has it".into())
             } else {
@@ -303,7 +350,7 @@ impl IconSet {
         let style = pack.style(&settings.style);
         let mut set = Self::empty(settings, style.icons.values().map(|svg| &**svg));
         for &icon in Icon::ALL {
-            match style.icons.get(icon.name()) {
+            match style.get(icon.name()) {
                 Some(svg) => {
                     let svg = set.adjust.apply(svg);
                     set.drawings.insert(icon, Drawing::bundled(&svg));

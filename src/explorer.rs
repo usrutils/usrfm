@@ -20,6 +20,7 @@ use gpui::{
 
 use crate::actions::*;
 use crate::archive_panel::ArchivePanel;
+use crate::clouds::clouds;
 use crate::custom_menu::Node;
 use crate::folder_size::folder_size;
 use crate::frame::{frame, rounding};
@@ -109,6 +110,8 @@ pub struct Explorer {
     /// The error is about missing permission.
     is_locked: bool,
     pub folders: Vec<Place>,
+    /// Found in the background, empty until then.
+    pub clouds: Vec<Place>,
     pub disks: Vec<Disk>,
     /// Number of visible entries in the user folders.
     counts: HashMap<PathBuf, usize>,
@@ -224,6 +227,7 @@ impl Explorer {
             error: None,
             is_locked: false,
             folders: user_folders(),
+            clouds: Vec::new(),
             disks: Vec::new(),
             counts: HashMap::new(),
             sizes: HashMap::new(),
@@ -575,7 +579,7 @@ impl Explorer {
         let places = self
             .folders
             .iter()
-            .map(|place| (place.name.into(), place.path.clone(), place.icon));
+            .map(|place| (place.name.clone(), place.path.clone(), place.icon));
         let disks = self
             .disks
             .iter()
@@ -805,15 +809,25 @@ impl Explorer {
             .map(|place| place.path.clone())
             .collect();
         let loaded = cx.background_spawn(async move {
+            // Tests must not depend on the programs of this computer.
+            let clouds = if cfg!(test) { Vec::new() } else { clouds() };
             let count = |path: PathBuf| Some((listing::count(&path)?, path));
-            let counts = folders.into_iter().filter_map(count);
-            (disks(), counts.map(|(count, path)| (path, count)).collect())
+            let folders = folders.into_iter();
+            let folders = folders.chain(clouds.iter().map(|cloud| cloud.path.clone()));
+            let counts: HashMap<_, _> = folders
+                .filter_map(count)
+                .map(|(count, path)| (path, count))
+                .collect();
+            let mut disks = disks();
+            disks.retain(|disk| clouds.iter().all(|cloud| cloud.path != disk.path));
+            (disks, clouds, counts)
         });
         cx.spawn(async move |this, cx| {
-            let (disks, counts) = loaded.await;
+            let (disks, clouds, counts) = loaded.await;
             this.update(cx, |this, cx| {
-                if this.disks != disks || this.counts != counts {
+                if this.disks != disks || this.clouds != clouds || this.counts != counts {
                     this.disks = disks;
+                    this.clouds = clouds;
                     this.counts = counts;
                     cx.notify();
                 }

@@ -186,6 +186,7 @@ impl Theme {
             Icon::Videos => self.orange,
             Icon::Archive | Icon::Downloads => self.yellow,
             Icon::Code | Icon::Documents | Icon::Desktop => self.blue,
+            icon if icon.is_cloud() => self.blue,
             _ => self.muted,
         }
     }
