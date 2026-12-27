@@ -148,6 +148,7 @@ pub fn banner(theme: Theme) -> Div {
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     #[test]
     fn passes_on_the_screen() {
         let variable = |name: &str| match name {

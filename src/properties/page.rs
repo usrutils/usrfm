@@ -822,7 +822,7 @@ fn read_all(
         if stop.load(Ordering::Relaxed) {
             break;
         }
-        let real = path.canonicalize().ok().filter(|_| is_open_folder);
+        let real = crate::paths::real(path).ok().filter(|_| is_open_folder);
         match Facts::read(real.as_deref().unwrap_or(path), &names) {
             Ok(facts) => items.push(facts),
             Err(error) => problem = Some(error),

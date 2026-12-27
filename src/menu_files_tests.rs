@@ -377,8 +377,14 @@ fn renames_submenus_at_their_place() {
         ("Video/a.toml", RUN),
     ]);
     let rename = |path: &str, name: &str| files.folder.rename(&files.item(path), name);
-    rename("20 Images", " Bilder: groß ").unwrap();
-    assert!(files.paths().contains(&"20 Bilder: groß".to_string()) || cfg!(windows));
+    // Windows has no colon in names.
+    let new = if cfg!(windows) {
+        "Bilder, groß"
+    } else {
+        "Bilder: groß"
+    };
+    rename("20 Images", &format!(" {new} ")).unwrap();
+    assert!(files.paths().contains(&format!("20 {new}")));
     // Sorted by name, so it needs a number to stay before the next one.
     rename("Audio", "Zebra").unwrap();
     rename("Video", "7 zip").unwrap();

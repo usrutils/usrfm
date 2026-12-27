@@ -39,8 +39,8 @@ impl Files {
     fn list(&self, path: &str) -> Vec<String> {
         fn add(dir: &Path, base: &Path, found: &mut Vec<String>) {
             for path in children(dir).unwrap() {
-                let name = path.strip_prefix(base).unwrap().to_string_lossy();
-                found.push(name.into_owned());
+                let name = path.strip_prefix(base).unwrap();
+                found.push(crate::testing::slashes(name));
                 if fs::symlink_metadata(&path).unwrap().is_dir() {
                     add(&path, base, found);
                 }
@@ -689,7 +689,7 @@ fn home_stays() {
     worker.kind = Kind::Move;
     let result = worker.prepare(&mut item.clone(), &mut HashMap::new());
     assert!(matches!(result, Err(Fail::Io(e)) if e.to_string().contains("home folder")));
-    assert!(check_home(&home).is_err() && check_home(Path::new("/")).is_err());
+    assert!(check_home(&home).is_err() && check_home(home.ancestors().last().unwrap()).is_err());
     assert!(check_home(&files.path("from")).is_ok());
 }
 

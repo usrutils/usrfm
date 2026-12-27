@@ -263,7 +263,7 @@ impl MenuEditor {
                 Kind::Submenu { .. } if can_enter => {
                     let turns = u8::from(self.is_open(item));
                     let chevron = self.draw(Icon::Chevron, 12., theme.muted, turns);
-                    let id = format!("toggle {}", path.display());
+                    let id = format!("toggle {}", crate::paths::slashed(&path));
                     let path = path.clone();
                     let button = div()
                         .debug_selector(|| id.clone())
@@ -354,7 +354,7 @@ impl MenuEditor {
                 item.name.clone().into()
             },
         };
-        let id = format!("item {}", path.display());
+        let id = format!("item {}", crate::paths::slashed(&path));
         div()
             .debug_selector(|| id.clone())
             .id(SharedString::from(id))

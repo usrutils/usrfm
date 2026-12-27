@@ -493,7 +493,7 @@ fn selects_with_a_box_and_modifiers(cx: &mut TestAppContext) {
     // The free space below the rows clears the selection.
     cx.simulate_click(start, Modifiers::default());
     assert_eq!(selected(&view, cx), [0_usize; 0]);
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-a"));
     assert_eq!(selected(&view, cx).len(), 8);
 }
 
@@ -542,13 +542,13 @@ fn address_opens_folders_and_files(cx: &mut TestAppContext) {
         editing(&view, cx),
         "a missing path stays open for correcting"
     );
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-a"));
     cx.simulate_input("sub/deep");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
     assert_eq!(page(&view, cx), files.page("sub/deep"));
 
-    cx.simulate_keystrokes("ctrl-l");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-l"));
     cx.simulate_input(&files.0.join("files/a.txt").to_string_lossy());
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -791,10 +791,10 @@ fn folders_open_in_place(cx: &mut TestAppContext) {
     click(cx, "hidden");
 
     // Other views only show the folder itself.
-    cx.simulate_keystrokes("ctrl-2");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-2"));
     cx.run_until_parked();
     assert_eq!(names(&view, cx), ["sub", "a.txt"]);
-    cx.simulate_keystrokes("ctrl-1");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-1"));
     cx.run_until_parked();
     assert_eq!(names(&view, cx).len(), 5);
     click(cx, "arrow 0");
@@ -870,7 +870,7 @@ fn each_folder_keeps_its_view(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, files.page(""), cx);
     let shown = |cx: &mut VisualTestContext| view.read_with(cx, |this, _| this.view);
-    cx.simulate_keystrokes("ctrl-3");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-3"));
     cx.run_until_parked();
     assert_eq!(shown(cx), View::Grid);
     view.update(cx, |this, cx| this.go(files.page("sub"), cx));
@@ -883,7 +883,7 @@ fn each_folder_keeps_its_view(cx: &mut TestAppContext) {
         this.change_now(|settings| settings.view_per_folder = false, cx);
     });
     assert_eq!(shown(cx), View::Details);
-    cx.simulate_keystrokes("ctrl-2");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-2"));
     cx.run_until_parked();
     assert_eq!(saved(&files).view, View::List);
     click(cx, "forward");
@@ -1014,7 +1014,7 @@ fn search_filters_and_looks_into_subfolders(cx: &mut TestAppContext) {
     let files = Files::new();
     fs::write(files.0.join("files/sub/deep/a-deep.txt"), "").unwrap();
     let (view, cx) = open(&files, files.page(""), cx);
-    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-f"));
     cx.run_until_parked();
     cx.simulate_input("TXT");
     cx.run_until_parked();
@@ -1041,18 +1041,18 @@ fn search_filters_and_looks_into_subfolders(cx: &mut TestAppContext) {
     let bar = cx.debug_bounds("search bar").unwrap();
     let sidebar = cx.debug_bounds("sidebar").unwrap();
     assert!(bar.left() >= sidebar.right() && bar.bottom() <= sidebar.top());
-    cx.simulate_keystrokes("ctrl-l");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-l"));
     cx.run_until_parked();
     assert!(cx.debug_bounds("search bar").is_none());
     assert!(cx.debug_bounds("address").is_some());
-    cx.simulate_keystrokes("escape ctrl-f");
+    cx.simulate_keystrokes(&crate::testing::keys("escape ctrl-f"));
     cx.run_until_parked();
 
     // Escape shows the whole folder again and keeps the keyboard in the list.
     click(cx, "close search");
     assert_eq!(names(&view, cx), ["sub", "a.txt"]);
     assert!(view.read_with(cx, |this, _| this.search.is_none() && this.found.is_none()));
-    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-f"));
     cx.simulate_input("sub");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -1064,7 +1064,7 @@ fn search_filters_and_looks_into_subfolders(cx: &mut TestAppContext) {
 fn escape_leaves_the_search(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, files.page(""), cx);
-    cx.simulate_keystrokes("ctrl-f");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-f"));
     cx.simulate_input("nothing like this");
     cx.run_until_parked();
     assert!(names(&view, cx).is_empty());
@@ -1170,28 +1170,28 @@ fn every_tab_keeps_its_place(cx: &mut TestAppContext) {
     let before = selected(&view, cx);
     assert_eq!(before.1, 2);
 
-    cx.simulate_keystrokes("ctrl-t");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-t"));
     cx.run_until_parked();
     assert_eq!(selected(&view, cx), (vec![], 0));
-    cx.simulate_keystrokes("alt-home ctrl-shift-tab");
+    cx.simulate_keystrokes(&crate::testing::keys("alt-home ctrl-shift-tab"));
     cx.run_until_parked();
     assert_eq!(selected(&view, cx), before);
     // What changed in the meantime is there, and the selection is still the same file.
-    cx.simulate_keystrokes("ctrl-tab");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-tab"));
     cx.run_until_parked();
     assert_eq!(page(&view, cx), Page::Computer);
     fs::write(files.0.join("files/Z.txt"), "").unwrap();
     fs::write(files.0.join("files/0.txt"), "").unwrap();
-    cx.simulate_keystrokes("ctrl-tab");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-tab"));
     cx.run_until_parked();
     assert_eq!(names(&view, cx), ["sub", "0.txt", "a.txt", "Z.txt"]);
     assert_eq!(selected(&view, cx), before);
 
     // A closed tab comes back at its place, with its history.
-    cx.simulate_keystrokes("ctrl-w");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-w"));
     cx.run_until_parked();
     assert_eq!(tabs(&view, cx), (vec![Page::Computer], 0));
-    cx.simulate_keystrokes("ctrl-shift-t");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-shift-t"));
     cx.run_until_parked();
     assert_eq!(tabs(&view, cx), (vec![files.page(""), Page::Computer], 0));
     assert_eq!(selected(&view, cx), before);

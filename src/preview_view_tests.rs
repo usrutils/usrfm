@@ -58,7 +58,7 @@ fn open<'a>(
 }
 
 fn keys(cx: &mut VisualTestContext, keys: &str) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::testing::keys(keys));
     cx.run_until_parked();
 }
 

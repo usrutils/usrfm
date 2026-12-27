@@ -31,11 +31,17 @@ impl Files {
     fn tree(&self) -> PathBuf {
         let tree = self.path("Fotos ä 日本");
         let long = "a long folder name that repeats itself ".repeat(4);
+        // Windows cannot have a space at the end.
+        let long = if cfg!(windows) {
+            long.trim_end()
+        } else {
+            &long
+        };
         fs::create_dir_all(tree.join("empty folder")).unwrap();
-        fs::create_dir_all(tree.join(&long)).unwrap();
+        fs::create_dir_all(tree.join(long)).unwrap();
         fs::write(tree.join("empty.txt"), "").unwrap();
         fs::write(tree.join("grüße 🦀.txt"), "hello\n").unwrap();
-        fs::write(tree.join(&long).join("deep.txt"), "deep").unwrap();
+        fs::write(tree.join(long).join("deep.txt"), "deep").unwrap();
         fs::write(tree.join("-rf"), "looks like an option").unwrap();
         let mixed: Vec<u8> = (0..3_000_000u32)
             .map(|n| (n.wrapping_mul(2_654_435_761) >> (n % 24)) as u8)
@@ -49,7 +55,7 @@ impl Files {
             fs::set_permissions(&script, fs::Permissions::from_mode(0o750)).unwrap();
             symlink("empty.txt", tree.join("link")).unwrap();
             symlink("empty folder", tree.join("link to folder")).unwrap();
-            symlink("../empty.txt", tree.join(&long).join("link up")).unwrap();
+            symlink("../empty.txt", tree.join(long).join("link up")).unwrap();
         }
         let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
         for name in ["grüße 🦀.txt", "empty folder"] {
@@ -170,6 +176,20 @@ fn is_installed(tool: &str) -> bool {
     found
 }
 
+#[cfg(unix)]
+fn is_p7zip() -> bool {
+    let output = Command::new("7z").output().unwrap();
+    String::from_utf8_lossy(&output.stdout).contains("p7zip")
+}
+
+/// Where a program is. Homebrew has its own folders.
+#[cfg(unix)]
+fn place_of(tool: &str) -> Option<PathBuf> {
+    let path = std::env::var_os("PATH")?;
+    let mut found = std::env::split_paths(&path).map(|dir| dir.join(tool));
+    found.find(|file| file.is_file())
+}
+
 fn run_tool(tool: &str, args: &[&str], dir: &Path) -> bool {
     let output = Command::new(tool)
         .args(args)
@@ -203,7 +223,15 @@ fn names_stay_inside() {
     ok("./a//b/", "a/b");
     ok("a\\b", "a/b");
     ok("./", "");
-    ok("a/..b/c..", "a/..b/c..");
+    // Windows has no names with a dot at the end.
+    ok(
+        "a/..b/c..",
+        if cfg!(windows) {
+            "a/..b/c"
+        } else {
+            "a/..b/c.."
+        },
+    );
     for name in [
         "../a",
         "a/../../b",
@@ -317,7 +345,8 @@ fn other_programs_read_our_archives() {
         ),
     ];
     for (tool, args, formats) in tools {
-        if !is_installed(tool) {
+        // The old p7zip, still common on a Mac, does not know the switch.
+        if !is_installed(tool) || *tool == "7z" && is_p7zip() {
             continue;
         }
         for format in NewFormat::ALL {
@@ -871,11 +900,11 @@ fn both_programs_work_and_get_passwords_in_a_pipe() {
     let files = Files::new();
     fs::write(files.path("a.rar"), rar("in rar.txt", b"content")).unwrap();
     let (_job, mut link) = channels();
-    for (is_7z, tool) in [(true, "/usr/bin/7z"), (false, "/usr/bin/unrar")] {
-        if !Path::new(tool).exists() {
+    for (is_7z, tool) in [(true, "7z"), (false, "unrar")] {
+        let Some(place) = place_of(tool) else {
             continue;
-        }
-        let program = program::test_program(is_7z, tool.as_ref(), &files.path("a.rar"));
+        };
+        let program = program::test_program(is_7z, place.as_os_str(), &files.path("a.rar"));
         let out = files.path(if is_7z { "one" } else { "two" });
         fs::create_dir(&out).unwrap();
         program
@@ -887,7 +916,7 @@ fn both_programs_work_and_get_passwords_in_a_pipe() {
             "{tool}"
         );
     }
-    if is_installed("7z") {
+    if let Some(place) = place_of("7z") {
         // The same way with an encrypted file, since nothing free writes encrypted RAR files.
         let tree = files.tree();
         let request = Compress {
@@ -895,7 +924,7 @@ fn both_programs_work_and_get_passwords_in_a_pipe() {
             ..files.compress(vec![tree], NewFormat::SevenZip)
         };
         done(&compress(request), Vec::new());
-        let program = program::test_program(true, "/usr/bin/7z".as_ref(), &files.path("new.7z"));
+        let program = program::test_program(true, place.as_os_str(), &files.path("new.7z"));
         let mut extract = |password: Option<Secret>| {
             program.extract(
                 &files.path("out"),

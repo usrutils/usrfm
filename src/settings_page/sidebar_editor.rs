@@ -105,7 +105,7 @@ fn category_id(category: &Category) -> String {
 }
 
 fn entry_id(file: &Path) -> String {
-    format!("entry {}", file.display())
+    format!("entry {}", crate::paths::slashed(file))
 }
 
 fn is_changed(form: &Form, cx: &App) -> bool {

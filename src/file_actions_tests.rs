@@ -96,7 +96,7 @@ fn wait(view: &View, cx: &mut VisualTestContext) {
 }
 
 fn keys(view: &View, cx: &mut VisualTestContext, keys: &str) {
-    cx.simulate_keystrokes(keys);
+    cx.simulate_keystrokes(&crate::testing::keys(keys));
     wait(view, cx);
 }
 
@@ -240,7 +240,8 @@ fn the_clipboard_of_others(cx: &mut TestAppContext) {
     keys(&view, cx, "ctrl-v");
     assert_eq!(files.list("").len(), 3);
     assert!(view.read_with(cx, |this, cx| !this.can_paste(cx)));
-    write(format!("file://{}", files.path("sub/s.txt").display()), cx);
+    let path = crate::testing::slashes(files.path("sub/s.txt"));
+    write(format!("file:///{}", path.trim_start_matches('/')), cx);
     keys(&view, cx, "ctrl-v");
     assert_eq!(files.list(""), ["a.txt", "b.txt", "s.txt", "sub"]);
     assert!(files.path("sub/s.txt").exists());
@@ -530,7 +531,7 @@ fn control_copies_while_dragging(cx: &mut TestAppContext) {
     assert_eq!(label(&view, cx), (Some("sub".into()), false));
     // The key can change without moving the mouse.
     cx.simulate_event(ModifiersChangedEvent {
-        modifiers: Modifiers::control(),
+        modifiers: crate::testing::copying(),
         capslock: Default::default(),
     });
     assert_eq!(label(&view, cx), (Some("sub".into()), true));
@@ -637,7 +638,7 @@ fn a_press_on_a_selected_file_is_still_a_click(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(grip, MouseButton::Left, Modifiers::default());
     assert_eq!(selected(&view, cx), ["a.txt"]);
     // Ctrl takes it out of the selection.
-    cx.simulate_click(grip, Modifiers::control());
+    cx.simulate_click(grip, crate::testing::adding());
     assert!(selected(&view, cx).is_empty());
 }
 
@@ -677,12 +678,12 @@ fn control_moves_what_comes_from_other_programs(cx: &mut TestAppContext) {
         position: at,
         paths,
     });
-    hold(cx, Modifiers::control());
+    hold(cx, crate::testing::copying());
     assert_eq!(label(&view, cx), (Some("sub".into()), false));
     hold(cx, Modifiers::default());
     assert_eq!(label(&view, cx), (Some("sub".into()), true));
     // The key still counts after the mouse has moved.
-    hold(cx, Modifiers::control());
+    hold(cx, crate::testing::copying());
     cx.simulate_event(FileDropEvent::Pending { position: at });
     assert_eq!(label(&view, cx), (Some("sub".into()), false));
     cx.simulate_event(FileDropEvent::Submit { position: at });

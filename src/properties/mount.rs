@@ -25,7 +25,7 @@ impl Mount {
 pub fn find(path: &Path) -> Option<Mount> {
     // A link lies where its own folder is, not where it points to.
     let real = match (path.parent(), path.file_name()) {
-        (Some(parent), Some(name)) => parent.canonicalize().ok()?.join(name),
+        (Some(parent), Some(name)) => crate::paths::real(parent).ok()?.join(name),
         _ => path.to_path_buf(),
     };
     let disks = sysinfo::Disks::new_with_refreshed_list().ok();

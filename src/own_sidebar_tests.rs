@@ -23,7 +23,7 @@ impl Dir {
         let dir = Self(root);
         for (name, target) in files {
             let path = dir.place(target).display().to_string();
-            dir.add(name, &format!("path = \"{path}\"\n"));
+            dir.add(name, &format!("path = '{path}'\n"));
         }
         dir
     }
@@ -337,7 +337,7 @@ fn a_silent_drive_is_asked_once_and_faded(cx: &mut TestAppContext) {
     cx.run_until_parked();
     view.read_with(cx, |this, _| assert!(this.own.reach.is_empty()));
     // Another folder starts the clock.
-    dir.add("2-b.toml", "path = \"/\"\n");
+    dir.add("2-b.toml", &crate::testing::whole("path = \"/\"\n"));
     view.update(cx, |this, cx| this.load_sidebar(cx));
     cx.run_until_parked();
     cx.executor().advance_clock(PATIENCE);
@@ -390,15 +390,15 @@ fn edits_everything_on_the_settings_page(cx: &mut TestAppContext) {
     assert_eq!(shown(&view, cx)[2..], ["New", "- a", "W", "- b"]);
 
     click(cx, "edit entry 300-W/1-b.toml");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-a"));
     cx.simulate_input("Better");
     click(cx, "own color blue");
     click(cx, "field own path");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-a"));
     cx.simulate_input("nope");
     click(cx, "own save");
     assert!(cx.debug_bounds("own form").is_some());
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-a"));
     cx.simulate_input("~");
     cx.simulate_keystrokes("enter");
     cx.run_until_parked();
@@ -420,9 +420,12 @@ fn hand_edits_reach_an_open_form(cx: &mut TestAppContext) {
     let (view, cx) = open(&dir, Page::Settings, cx);
     click(cx, "category Sidebar");
     click(cx, "entry 1-a.toml");
-    cx.simulate_keystrokes("ctrl-a");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-a"));
     cx.simulate_input("Mine");
-    dir.add("1-a.toml", "name = \"By hand\"\npath = \"/\"\n");
+    dir.add(
+        "1-a.toml",
+        &crate::testing::whole("name = \"By hand\"\npath = \"/\"\n"),
+    );
     // The first try only says that there is something new.
     click(cx, "own save");
     assert!(cx.debug_bounds("own form").is_some());

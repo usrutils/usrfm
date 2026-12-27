@@ -1021,7 +1021,7 @@ impl Explorer {
             .find(|disk| Some(&*disk.path) == item.path());
         let path = item.path().map(|path| path.display().to_string());
         let note = problem.or(path).or(state).unwrap_or_default();
-        let id = SharedString::from(format!("own {}", item.file.display()));
+        let id = SharedString::from(format!("own {}", crate::paths::slashed(&item.file)));
         let name = SharedString::from(item.name.clone());
         let (label, file) = (name.clone(), item.file.clone());
         let marked = match self.spot(cx) {

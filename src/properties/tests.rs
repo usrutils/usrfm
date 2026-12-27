@@ -24,7 +24,9 @@ impl Files {
         static COUNT: AtomicUsize = AtomicUsize::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("usrfm-properties-{}-{count}", std::process::id());
-        let root = std::env::temp_dir().canonicalize().unwrap().join(name);
+        let root = crate::paths::real(&std::env::temp_dir())
+            .unwrap()
+            .join(name);
         fs::create_dir_all(root.join("files/sub/deep")).unwrap();
         let files = Self(root);
         files.write("a.txt", b"one\ntwo\n");
@@ -147,7 +149,12 @@ fn shows_and_exports_a_file(cx: &mut TestAppContext) {
 #[gpui::test]
 fn names_can_be_strange_or_long(cx: &mut TestAppContext) {
     let files = Files::new();
-    let name = "Größe 日本 🦀\n\"x\".TXT";
+    // Windows has fewer characters for names.
+    let name = if cfg!(windows) {
+        "Größe 日本 🦀 x.TXT"
+    } else {
+        "Größe 日本 🦀\n\"x\".TXT"
+    };
     files.write(name, "ä".as_bytes());
     let (_, cx) = open_files(&files, &[name], cx);
     let all = json(cx);
@@ -260,7 +267,7 @@ fn says_what_is_common(cx: &mut TestAppContext) {
     );
     assert_eq!(
         all["common"]["location"],
-        files.path("").to_str().unwrap().trim_end_matches('/')
+        files.0.join("files").to_str().unwrap()
     );
     let different = all["common"]["different"].as_array().unwrap();
     assert!(different.contains(&"type".into()) && !different.contains(&"location".into()));

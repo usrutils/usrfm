@@ -41,6 +41,41 @@ pub fn is_portable() -> bool {
     PORTABLE_DIR.is_some()
 }
 
+/// The real place of a file, without links. Windows writes it as `\\?\C:\a`, which neither
+/// people nor lists of disks do.
+pub fn real(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize().map(plain)
+}
+
+#[cfg(not(windows))]
+fn plain(path: PathBuf) -> PathBuf {
+    path
+}
+
+#[cfg(windows)]
+fn plain(path: PathBuf) -> PathBuf {
+    use std::path::{Component, Prefix};
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return path;
+    };
+    let Some(text) = path.to_str() else {
+        return path;
+    };
+    // Longer paths only work the way they are.
+    let is_short = text.len() < 260;
+    match prefix.kind() {
+        Prefix::VerbatimDisk(_) if is_short => text[4..].into(),
+        Prefix::VerbatimUNC(..) if is_short => format!(r"\\{}", &text[8..]).into(),
+        _ => path,
+    }
+}
+
+/// With `/` on every system, for names of things in the window.
+pub fn slashed(path: &Path) -> String {
+    let parts: Vec<_> = path.iter().map(|part| part.to_string_lossy()).collect();
+    parts.join("/")
+}
+
 pub struct Paths {
     /// Edited by hand or on the settings page.
     pub settings: PathBuf,

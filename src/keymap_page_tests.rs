@@ -90,6 +90,22 @@ fn shown(host: &Entity<Host>, cx: &mut VisualTestContext) -> Vec<&'static str> {
     })
 }
 
+/// The keys that show hidden files.
+const HIDDEN: &str = if cfg!(target_os = "macos") {
+    "cmd-shift-."
+} else {
+    "ctrl-h"
+};
+
+/// The preset has cmd-r on a Mac. Keys that were pressed in the test stay as they are.
+fn own(keys: &[&str]) -> Vec<String> {
+    let own = |key: &&str| match *key {
+        "ctrl-r" => crate::testing::keys(key),
+        key => key.into(),
+    };
+    keys.iter().map(own).collect()
+}
+
 #[gpui::test]
 fn records_keys_without_running_them(cx: &mut TestAppContext) {
     let (host, cx) = open(Keymap::default(), cx);
@@ -100,15 +116,21 @@ fn records_keys_without_running_them(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("recording").is_some());
     // Runs a command normally, and this one has it already.
     press(cx, "f5");
-    assert_eq!(keys(&host, cx, "refresh"), ["f5", "ctrl-r"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["f5", "ctrl-r"]));
     click(cx, "add refresh");
     press(cx, "ctrl-shift-k");
-    assert_eq!(keys(&host, cx, "refresh"), ["f5", "ctrl-r", "ctrl-shift-k"]);
+    assert_eq!(
+        keys(&host, cx, "refresh"),
+        own(&["f5", "ctrl-r", "ctrl-shift-k"])
+    );
     assert_eq!(actions(&host, cx), 1);
     assert!(cx.debug_bounds("changed refresh").is_some());
     let changes = host.read_with(cx, |host, _| host.changes.clone());
     assert_eq!(changes.len(), 1);
-    assert_eq!(changes[0].keys["refresh"], ["f5", "ctrl-r", "ctrl-shift-k"]);
+    assert_eq!(
+        changes[0].keys["refresh"],
+        own(&["f5", "ctrl-r", "ctrl-shift-k"])
+    );
 
     // Replaces the first one, with a sequence.
     click(cx, "key refresh 0");
@@ -131,11 +153,11 @@ fn modifiers_escape_and_backspace(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("recording").is_some());
     press(cx, "escape");
     assert!(cx.debug_bounds("recording").is_none());
-    assert_eq!(keys(&host, cx, "refresh"), ["f5", "ctrl-r"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["f5", "ctrl-r"]));
 
     click(cx, "key refresh 0");
     press(cx, "backspace");
-    assert_eq!(keys(&host, cx, "refresh"), ["ctrl-r"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["ctrl-r"]));
 
     // Both can still be shortcuts.
     click(cx, "key select-none 0");
@@ -146,23 +168,23 @@ fn modifiers_escape_and_backspace(cx: &mut TestAppContext) {
     assert_eq!(keys(&host, cx, "up"), ["alt-up"]);
     click(cx, "add refresh");
     click(cx, "Use Esc");
-    assert_eq!(keys(&host, cx, "refresh"), ["ctrl-r", "escape"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["ctrl-r", "escape"]));
 }
 
 #[gpui::test]
 fn conflicts_ask_first(cx: &mut TestAppContext) {
     let (host, cx) = open(Keymap::default(), cx);
     click(cx, "add refresh");
-    press(cx, "ctrl-h");
+    press(cx, HIDDEN);
     assert!(cx.debug_bounds("conflict").is_some());
     click(cx, "Cancel");
-    assert_eq!(keys(&host, cx, "refresh"), ["f5", "ctrl-r"]);
-    assert_eq!(keys(&host, cx, "hidden"), ["ctrl-h"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["f5", "ctrl-r"]));
+    assert_eq!(keys(&host, cx, "hidden"), [HIDDEN]);
 
     click(cx, "add refresh");
-    press(cx, "ctrl-h");
+    press(cx, HIDDEN);
     click(cx, "Use here");
-    assert_eq!(keys(&host, cx, "refresh"), ["f5", "ctrl-r", "ctrl-h"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["f5", "ctrl-r", HIDDEN]));
     assert!(keys(&host, cx, "hidden").is_empty());
     assert_eq!(actions(&host, cx), 0);
 
@@ -187,7 +209,7 @@ fn removes_and_resets(cx: &mut TestAppContext) {
     click(cx, "remove refresh 0");
     assert!(keys(&host, cx, "refresh").is_empty());
     click(cx, "reset refresh");
-    assert_eq!(keys(&host, cx, "refresh"), ["f5", "ctrl-r"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["f5", "ctrl-r"]));
     assert!(cx.debug_bounds("changed refresh").is_none());
 }
 
@@ -261,7 +283,7 @@ fn recording_ends_with_the_focus(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     press(cx, "ctrl-shift-k");
-    assert_eq!(keys(&host, cx, "refresh"), ["f5", "ctrl-r"]);
+    assert_eq!(keys(&host, cx, "refresh"), own(&["f5", "ctrl-r"]));
 
     // An invalid key from a hand edit is shown and can be removed.
     host.update(cx, |host, cx| {

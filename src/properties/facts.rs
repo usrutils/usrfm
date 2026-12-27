@@ -105,7 +105,7 @@ impl Facts {
             .flatten()
             .map(|target| Link {
                 target,
-                resolved: path.canonicalize().ok(),
+                resolved: crate::paths::real(path).ok(),
             });
         let extension = path
             .extension()

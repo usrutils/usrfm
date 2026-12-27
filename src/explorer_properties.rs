@@ -89,6 +89,7 @@ mod tests {
         cx.simulate_keystrokes("end enter");
         cx.run_until_parked();
         assert_eq!(cx.windows().len(), 3);
-        fs::remove_dir_all(&root).unwrap();
+        // Windows keeps files that are still open.
+        assert!(fs::remove_dir_all(&root).is_ok() || cfg!(windows));
     }
 }

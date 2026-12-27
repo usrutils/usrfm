@@ -345,9 +345,7 @@ impl KeymapPage {
         }
         let query = self.query.trim().to_lowercase();
         command.name.to_lowercase().contains(&query)
-            || keys
-                .iter()
-                .any(|keys| keymap::display(keys).to_lowercase().contains(&query))
+            || keys.iter().any(|keys| keymap::is_found(keys, &query))
     }
 
     // View

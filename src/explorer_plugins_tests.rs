@@ -533,22 +533,22 @@ fn wormhole_can_be_switched_off(cx: &mut TestAppContext) {
     };
     let all = entries(&view, cx);
     // The servers are not agreed to yet, so the dialog asks first and connects to nothing.
-    cx.simulate_keystrokes("ctrl-shift-s");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-shift-s"));
     assert!(cx.debug_bounds("wormhole panel").is_some());
     switch_part(&view, cx, "wormhole", false);
     assert!(cx.debug_bounds("wormhole panel").is_none());
     view.read_with(cx, |this, _| assert!(this.wormhole.is_none()));
     view.update_in(cx, |this, window, _| assert!(this.focus.is_focused(window)));
     assert!(entries(&view, cx) < all);
-    cx.simulate_keystrokes("ctrl-shift-s");
-    cx.simulate_keystrokes("ctrl-shift-r");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-shift-s"));
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-shift-r"));
     view.read_with(cx, |this, _| assert!(this.wormhole.is_none()));
     let saved = settings::load(&files.0.join("config/settings.toml")).unwrap();
     assert_eq!(saved.plugins.off, ["wormhole"]);
     assert_eq!(saved.wormhole.relay.as_deref(), Some("tcp://example.org:1"));
     switch_part(&view, cx, "wormhole", true);
     assert_eq!(entries(&view, cx), all);
-    cx.simulate_keystrokes("ctrl-shift-s");
+    cx.simulate_keystrokes(&crate::testing::keys("ctrl-shift-s"));
     assert!(cx.debug_bounds("wormhole panel").is_some());
 }
 

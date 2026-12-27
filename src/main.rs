@@ -54,6 +54,8 @@ mod settings;
 mod settings_page;
 mod sidebar_files;
 mod state;
+#[cfg(test)]
+mod testing;
 mod theme;
 mod thumbs;
 mod trash_bin;

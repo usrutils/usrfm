@@ -160,7 +160,7 @@ fn a_file_that_shrinks_is_an_error() {
 fn folders_become_an_archive_of_the_announced_size() {
     let dir = Folder::new();
     let root = dir.0.join("docs");
-    let long = "long name ".repeat(15);
+    let long = "long name ".repeat(15).trim_end().to_string();
     fs::create_dir_all(root.join("sub/empty")).unwrap();
     fs::write(root.join("a.txt"), "x".repeat(513)).unwrap();
     fs::write(root.join("sub").join(&long), "deep").unwrap();

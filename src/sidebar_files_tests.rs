@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: EUPL-1.2
 
 use super::*;
+use crate::testing::{slashes, whole};
 
 /// The folder of a sidebar, removed at the end.
 struct Dir(PathBuf);
@@ -24,11 +25,11 @@ impl Dir {
     fn add(&self, name: &str, text: &str) {
         let path = self.sidebar().join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+        fs::write(path, whole(text)).unwrap();
     }
 
     fn folder(&self) -> Folder {
-        Folder::new(self.sidebar(), Some("/home/me".into()))
+        Folder::new(self.sidebar(), Some(whole("/home/me").into()))
     }
 
     fn read(&self) -> Files {
@@ -58,7 +59,7 @@ impl Drop for Dir {
 fn entry(name: &str, path: &str) -> Entry {
     Entry {
         name: name.into(),
-        target: Target::Folder(path.into()),
+        target: Target::Folder(whole(path).into()),
         icon: None,
         color: None,
     }
@@ -69,7 +70,7 @@ fn names(items: &[Item]) -> Vec<&str> {
 }
 
 fn error(text: &str) -> String {
-    parse("x.toml", text, Some(Path::new("/home/me"))).unwrap_err()
+    parse("x.toml", &whole(text), Some(Path::new(&whole("/home/me")))).unwrap_err()
 }
 
 #[test]
@@ -87,7 +88,7 @@ fn reads_entries_and_categories_in_order() {
     ]);
     let files = dir.read();
     assert_eq!(names(&files.items), ["First", "b"]);
-    assert_eq!(files.items[0].path(), Some(Path::new("/home/me/a")));
+    assert_eq!(files.items[0].path(), Some(Path::new(&whole("/home/me/a"))));
     let [empty, work] = &files.categories[..] else {
         panic!("{:?}", files.categories);
     };
@@ -148,10 +149,9 @@ fn adds_entries_at_any_place() {
     assert_eq!(names(&dir.read().items), ["Zero", "One", "Two"]);
     assert!(dir.read().find(&file).is_some());
     let text = dir.text("10-one.toml");
-    assert!(
-        text.starts_with("# ") && text.contains("path = \"~/one\""),
-        "{text}"
-    );
+    // Windows writes the other slash, and it can be doubled.
+    let path = text.replace("\\\\", "/").replace('\\', "/");
+    assert!(text.starts_with("# ") && path.contains("~/one"), "{text}");
     // The same name again gets another file.
     folder.add(None, None, &entry("One", "/other")).unwrap();
     assert_eq!(dir.read().items.len(), 4);
@@ -201,7 +201,7 @@ fn keeps_comments_and_hand_edits() {
     dir.add("1-a.toml", "path = \"/by/hand\"");
     assert_eq!(folder.change(&item, &new).unwrap_err(), CHANGED);
     assert_eq!(folder.remove(&item).unwrap_err(), CHANGED);
-    assert_eq!(dir.text("1-a.toml"), "path = \"/by/hand\"");
+    assert_eq!(dir.text("1-a.toml"), whole("path = \"/by/hand\""));
 }
 
 #[test]
@@ -298,13 +298,13 @@ fn never_changes_what_is_behind_a_link() {
 
 #[test]
 fn paths_are_short_and_full() {
-    let home = Some(Path::new("/home/me"));
+    let home = whole("/home/me");
+    let home = Some(Path::new(&home));
+    let short = |path: &str| slashes(short_path(Path::new(path), home).unwrap());
     for (text, path) in [("~", "/home/me"), ("~/a b", "/home/me/a b"), ("/x", "/x")] {
-        assert_eq!(full_path(text, home).unwrap(), Path::new(path));
-        assert_eq!(short_path(Path::new(path), home).unwrap(), text);
+        let (text, path) = (whole(text), whole(path));
+        assert_eq!(full_path(&text, home).unwrap(), Path::new(&path));
+        assert_eq!(short(&path), text);
     }
-    assert_eq!(
-        short_path(Path::new("/home/mean"), home).unwrap(),
-        "/home/mean"
-    );
+    assert_eq!(short(&whole("/home/mean")), whole("/home/mean"));
 }

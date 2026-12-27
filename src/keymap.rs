@@ -471,6 +471,17 @@ pub fn display(keys: &str) -> String {
     display_for(keys, OS)
 }
 
+/// Whether a search finds these keys. Nobody can type the symbols of a Mac, so words count too.
+pub fn is_found(keys: &str, query: &str) -> bool {
+    is_found_for(keys, query, OS)
+}
+
+fn is_found_for(keys: &str, query: &str, os: OperatingSystem) -> bool {
+    let words = || display_for(keys, OperatingSystem::Linux).replace("Super", "Cmd");
+    display_for(keys, os).to_lowercase().contains(query)
+        || os == OperatingSystem::Mac && words().to_lowercase().contains(query)
+}
+
 fn display_for(keys: &str, os: OperatingSystem) -> String {
     let Some(strokes) = parse(keys) else {
         return keys.into();
@@ -639,6 +650,9 @@ mod tests {
         assert_eq!(linux("not a-key"), "not a-key");
         assert_eq!(mac("cmd-shift-c"), "⌘⇧C");
         assert_eq!(mac("ctrl-alt-up"), "⌃⌥↑");
+        let found = |query| is_found_for("cmd-alt-c", query, OperatingSystem::Mac);
+        assert!(found("⌥") && found("alt+c") && found("alt+cmd") && !found("ctrl"));
+        assert!(!is_found_for("ctrl-r", "⌃", OperatingSystem::Linux));
     }
 
     #[test]
