@@ -59,7 +59,7 @@ impl Files {
         }
         let old = SystemTime::UNIX_EPOCH + Duration::from_secs(1_500_000_000);
         for name in ["grüße 🦀.txt", "empty folder"] {
-            let file = File::open(tree.join(name)).unwrap();
+            let file = crate::paths::open_for_dates(&tree.join(name)).unwrap();
             file.set_modified(old).unwrap();
         }
         tree
@@ -68,7 +68,7 @@ impl Files {
     fn names(&self, dir: &str) -> Vec<String> {
         let entries = fs::read_dir(self.path(dir)).unwrap();
         let mut names: Vec<_> = entries
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .map(|e| composed(e.unwrap().file_name().to_str().unwrap()))
             .collect();
         names.sort();
         names
@@ -130,6 +130,11 @@ fn done(job: &Job, answers: Vec<Answer>) -> Report {
     }
 }
 
+/// Some programs on a Mac write ä as two characters. The Mac sees the same name in both.
+fn composed(name: &str) -> String {
+    name.replace("a\u{308}", "ä").replace("u\u{308}", "ü")
+}
+
 type Tree = BTreeMap<PathBuf, (Vec<u8>, u32, u64)>;
 
 /// Everything about a folder that must survive.
@@ -161,7 +166,10 @@ fn read_tree(root: &Path) -> Tree {
             } else {
                 (read::permissions(&data).unwrap_or(0) & 0o777, time)
             };
-            let name = path.strip_prefix(root).unwrap().to_path_buf();
+            let name = path.strip_prefix(root).unwrap();
+            let name = name
+                .to_str()
+                .map_or(name.into(), |name| composed(name).into());
             tree.insert(name, (content, facts.0, facts.1));
         }
     }

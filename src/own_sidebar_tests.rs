@@ -509,7 +509,7 @@ fn moves_and_removes_by_menu(cx: &mut TestAppContext) {
     let file = view.read_with(cx, |this, _| {
         this.own.files.categories[0].items[1].file.clone()
     });
-    let name: &'static str = format!("own {}", file.display()).leak();
+    let name: &'static str = format!("own {}", crate::testing::slashes(file)).leak();
     let row = at(cx, name).center();
     right_click(cx, row);
     click(cx, "menu Remove from sidebar");

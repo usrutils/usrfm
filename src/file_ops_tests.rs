@@ -122,6 +122,8 @@ fn copies_a_folder_with_everything() {
         .write(true)
         .open(files.path("from/a/one.txt"));
     one.unwrap().set_modified(old).unwrap();
+    let empty = crate::paths::open_for_dates(&files.path("from/a/empty"));
+    empty.unwrap().set_modified(old).unwrap();
     let job = Job::Transfer(Kind::Copy, vec![files.item("from/a", "to/a")]);
     let (report, conflicts) = run(job, &[]);
     fine(&report);
@@ -129,6 +131,8 @@ fn copies_a_folder_with_everything() {
     assert_eq!(files.list("to/a"), files.list("from/a"));
     assert_eq!(files.read("to/a/deep/two.txt"), "two");
     let meta = fs::metadata(files.path("to/a/one.txt")).unwrap();
+    assert_eq!(meta.modified().unwrap(), old);
+    let meta = fs::metadata(files.path("to/a/empty")).unwrap();
     assert_eq!(meta.modified().unwrap(), old);
     assert_eq!(report.results, [files.path("to/a")]);
     assert!(matches!(&report.changes[..], [Change::Made { path, .. }]

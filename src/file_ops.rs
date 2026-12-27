@@ -1490,7 +1490,7 @@ fn copy_file_facts(from: &Metadata, copy: &File) {
 }
 
 fn copy_folder_facts(from: &Metadata, copy: &Path) {
-    if let Ok(folder) = File::open(copy) {
+    if let Ok(folder) = crate::paths::open_for_dates(copy) {
         folder.set_times(times(from)).ok();
     }
     if let Ok(now) = fs::symlink_metadata(copy) {

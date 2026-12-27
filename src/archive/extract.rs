@@ -589,7 +589,7 @@ impl<'a> Unpacker<'a> {
             #[cfg(not(unix))]
             let _ = mode;
             if let Some(modified) = modified {
-                File::open(&full)
+                crate::paths::open_for_dates(&full)
                     .and_then(|folder| folder.set_modified(*modified))
                     .ok();
             }
