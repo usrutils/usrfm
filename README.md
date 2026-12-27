@@ -74,6 +74,7 @@ Also in there:
 - **Tabs:** a middle click opens a folder in a new one, and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> brings a closed one back
 - **Archives:** extract zip, 7z, rar and tar files, and make zip, 7z and tar files, with a password if you like
 - **Search:** <kbd>Ctrl</kbd>+<kbd>F</kbd> filters the open folder while you type, or finds names in everything below it
+- **Cloud folders:** finds the folders of Nextcloud, Dropbox, OneDrive and others, and shows them in the sidebar
 - **Undo:** <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back copying, moving, renaming and deleting
 - **Magic Wormhole:** send files to another device with a code or a QR code
 - **Properties:** checksums, permissions and what the first bytes say a file really is

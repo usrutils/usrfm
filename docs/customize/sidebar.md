@@ -5,7 +5,7 @@ SPDX-License-Identifier: CC-BY-NC-4.0
 
 # Sidebar
 
-The sidebar has your personal folders, your disks, and what you add to it.
+The sidebar has your personal folders, your cloud folders, your disks, and what you add to it.
 
 - **Add a folder:** drag it onto the sidebar, or right click it and choose **Add to sidebar**.
 - **Add a server:** right click empty space in the sidebar and choose **New > Server…**. [Servers](../guide/servers.md) explains the rest.
@@ -19,6 +19,22 @@ The sidebar has your personal folders, your disks, and what you add to it.
 <!-- picture: settings-sidebar | The settings page of the sidebar with the category Work, which has two folders. -->
 <div class="shot"><picture class="only-dark"><source type="image/jxl" srcset="../assets/img/settings-sidebar-dark-1156.jxl 1156w, ../assets/img/settings-sidebar-dark-2312.jxl 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="../assets/img/settings-sidebar-dark-1156.avif 1156w, ../assets/img/settings-sidebar-dark-2312.avif 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="../assets/img/settings-sidebar-dark-1156.webp 1156w, ../assets/img/settings-sidebar-dark-2312.webp 2312w" sizes="(min-width: 60em) 48rem, 95vw"><img src="../assets/img/settings-sidebar-dark-1156.png" alt="The settings page of the sidebar with the category Work, which has two folders." width="1156" height="756" decoding="async" loading="lazy"></picture><picture class="only-light"><source type="image/jxl" srcset="../assets/img/settings-sidebar-light-1156.jxl 1156w, ../assets/img/settings-sidebar-light-2312.jxl 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/avif" srcset="../assets/img/settings-sidebar-light-1156.avif 1156w, ../assets/img/settings-sidebar-light-2312.avif 2312w" sizes="(min-width: 60em) 48rem, 95vw"><source type="image/webp" srcset="../assets/img/settings-sidebar-light-1156.webp 1156w, ../assets/img/settings-sidebar-light-2312.webp 2312w" sizes="(min-width: 60em) 48rem, 95vw"><img src="../assets/img/settings-sidebar-light-1156.png" alt="The settings page of the sidebar with the category Work, which has two folders." width="1156" height="756" decoding="async" loading="lazy"></picture></div>
 <!-- /picture -->
+
+## Cloud folders
+
+usrfm finds the folders that cloud programs keep in sync, and shows them under **Cloud**. The section is only there when it finds one. <kbd>F5</kbd> looks again.
+
+| Found by the settings of the program | Found when it is mounted or in its usual place |
+|---|---|
+| Nextcloud and ownCloud | Everything in `~/Library/CloudStorage` on macOS, such as Google Drive |
+| Dropbox | iCloud Drive on macOS and Windows |
+| OneDrive on Windows, and with the program [onedrive](https://github.com/abraunegg/onedrive) on Linux | Accounts from the settings of GNOME, once they are open |
+| Seafile | rclone on Linux |
+| | MEGA, pCloud, and on Windows Proton Drive and Box |
+
+usrfm only reads where the folder is. It does not sign in anywhere and does not sync by itself, so the program of the service still has to run.
+
+A folder that is missing can be added by hand, and there is an icon for every service in this table except rclone and pCloud.
 
 ## The files behind it
 
@@ -64,11 +80,11 @@ usrfm shows an entry with a mistake in it and says what is wrong. The sidebar sh
 
 ## Order of the sections
 
-The order of your own categories comes from their numbers. The two built-in sections have numbers in the settings file, so you can sort them in between:
+The order of your own categories comes from their numbers. The built-in sections have numbers in the settings file, so you can sort them in between:
 
 ```toml
 [sidebar]
-sections = ["100-personal", "200-disks"]
+sections = ["100-personal", "200-clouds", "300-disks"]
 ```
 
-A category called `150-Work` is then between them.
+A category called `150-Work` is then between your folders and the clouds.

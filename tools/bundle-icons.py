@@ -5,6 +5,7 @@
 
 Usage: bundle-icons.py DIR
 DIR holds one unpacked @iconify-json npm package per pack: DIR/<pack>/package/icons.json
+and one with logos: DIR/simple-icons/package/icons.json. They go to brands.json for all packs.
 """
 
 import json
@@ -14,6 +15,13 @@ from pathlib import Path
 ICONS = Path(__file__).resolve().parent.parent / "assets" / "icons"
 # Which file names count as which icon. usrfm uses the same list for custom packs.
 ROLES = json.loads((ICONS / "names.json").read_text(encoding="utf-8"))
+
+# Logos of cloud services, as they are called in Simple Icons.
+BRANDS = {
+    "nextcloud": "nextcloud", "owncloud": "owncloud", "dropbox": "dropbox",
+    "google-drive": "googledrive", "onedrive": "microsoftonedrive", "icloud": "icloud",
+    "box-cloud": "box", "mega": "mega", "proton-drive": "protondrive", "seafile": "seafile",
+}
 
 # file name: name, author, license, website, styles (name, pattern), names used before ROLES
 PACKS = {
@@ -58,7 +66,8 @@ PACKS = {
         [("Two-tone", "*")],
         {"folder": "folder-close", "desktop": "computer", "downloads": "download-three",
          "file": "file-text", "usb": "usb-memory-stick", "hidden": "preview-close",
-         "visible": "preview-open", "settings": "setting-two setting", "menu": "hamburger-one"}),
+         "visible": "preview-open", "settings": "setting-two setting", "menu": "hamburger-one",
+         "cloud": "cloudy", "heart": "like"}),
     "proicons": ("ProIcons", "ProCode", "MIT", "https://proicons.com", [("Line", "*")], {}),
     "material-symbols-light": ("Material Symbols Light", "Google", "Apache-2.0",
         "https://fonts.google.com/icons",
@@ -70,7 +79,8 @@ PACKS = {
         [("Line", "*-16")], {"code": "file-script", "disk": "hdd", "usb": "usb-key", "music": "music-score", "menu": "menu-burger",
          "hidden": "eye-crossed"}),
     "pixelarticons": ("Pixelarticons", "Gerrit Halfmann", "MIT", "https://pixelarticons.com",
-        [("Pixel", "*")], {"documents": "file-alt", "text": "file-alt", "disk": "server", "window": "app-windows"}),
+        [("Pixel", "*")], {"documents": "file-alt", "text": "file-alt", "disk": "server", "window": "app-windows",
+         "school": "teach"}),
 }
 
 
@@ -95,12 +105,18 @@ def load(path):
 
 def main():
     source = Path(sys.argv[1])
+    svg = load(source / "simple-icons" / "package" / "icons.json")
+    brands = {role: svg(name) for role, name in BRANDS.items()}
+    text = json.dumps(brands, ensure_ascii=False, indent=1) + "\n"
+    (ICONS / "brands.json").write_text(text, encoding="utf-8")
     for pack, (name, author, license, url, styles, special) in PACKS.items():
         svg = load(source / pack / "package" / "icons.json")
         out = {"name": name, "author": author, "license": license, "url": url, "styles": []}
         for style, pattern in styles:
             icons = {}
             for role, names in ROLES.items():
+                if role in BRANDS:
+                    continue
                 names = special.get(role, "").split() + names
                 # Missing in this style: take the icon from another style of the pack.
                 patterns = [pattern] + [p for _, p in styles if p != pattern]

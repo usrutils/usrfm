@@ -16,6 +16,7 @@ My PC is the page that usrfm opens with. <kbd>Alt</kbd>+<kbd>Home</kbd> leads to
 | Time, date, processor, memory, system, and how long the computer has been running | `overview` |
 | Disks and how full they are | `disks` |
 | Your folders, such as Documents and Pictures | `personal` |
+| [Cloud folders](../customize/sidebar.md#cloud-folders), if there are any | `clouds` |
 | Folders you added to the sidebar | `pinned` |
 | Folders you opened last | `recent` |
 | Files you opened last | `files` |

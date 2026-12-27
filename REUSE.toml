@@ -45,6 +45,14 @@ SPDX-License-Identifier = "EUPL-1.2"
 
 # Icon packs: selected icons, repacked by tools/bundle-icons.py.
 
+# Logos of cloud services, as drawn by Simple Icons. The names and logos are trademarks of
+# their owners.
+[[annotations]]
+path = ["assets/icons/brands.json"]
+precedence = "override"
+SPDX-FileCopyrightText = "Simple Icons Contributors"
+SPDX-License-Identifier = "CC0-1.0"
+
 [[annotations]]
 path = ["assets/icons/ph.json"]
 precedence = "override"

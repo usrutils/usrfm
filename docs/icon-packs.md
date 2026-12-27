@@ -144,6 +144,10 @@ usrfm tells you about mistakes, such as a missing file or an unknown word. The r
 | `info` | details and notes |
 | `lock` | open as root |
 | `search` | search |
+| `cloud` | the Cloud section, and clouds without a logo |
+| `user` | the section with your own folders |
+| `nextcloud`, `owncloud`, `dropbox`, `google-drive`, `onedrive`, `icloud`, `box-cloud`, `mega`, `proton-drive`, `seafile` | the logos of cloud services |
+| `server`, `star`, `heart`, `work`, `games`, `book`, `camera`, `phone`, `school`, `globe`, `key`, `calendar`, `mail`, `chat`, `art`, `tools`, `money`, `package`, `branch` | folders in the sidebar. usrfm chooses some of them by the name of the folder |
 
 If a pack uses other names for its files, usrfm also looks for these, in this order:
 
@@ -151,7 +155,14 @@ If a pack uses other names for its files, usrfm also looks for these, in this or
 | --- | --- |
 | `add` | `plus`, `add-01`, `plus-sign` |
 | `archive` | `file-zip`, `file-archive`, `folder-zip`, `zip`, `box` |
+| `art` | `palette`, `color-palette`, `color`, `paint`, `colors`, `paint-board`, `paint-palette`, `platte`, `color-swatch`, `brush`, `paint-brush` |
 | `back` | `arrow-left`, `left`, `arrow-back` |
+| `book` | `book-open`, `open-book`, `menu-book`, `book-open-01`, `book-2` |
+| `box-cloud` | `box-logo`, `box-com` |
+| `branch` | `git-branch`, `branches`, `git-merge`, `fork-right`, `source-branch`, `branch-two` |
+| `calendar` | `calendar-blank`, `calendar-today`, `calendar-01`, `calendar-month` |
+| `camera` | `photo-camera`, `camera-01`, `device-camera` |
+| `chat` | `chat-circle`, `message`, `message-circle`, `comment`, `chat-bubble`, `message-01`, `bubble-chat` |
 | `check` | `tick`, `checkmark`, `done`, `check-tick` |
 | `chevron` | `caret-right`, `chevron-right`, `right`, `arrow-right-s`, `chevron-forward` |
 | `code` | `file-code`, `document-code`, `code-file` |
@@ -162,27 +173,47 @@ If a pack uses other names for its files, usrfm also looks for these, in this or
 | `disk` | `hard-drive`, `hard-drives`, `hdd`, `drive`, `storage`, `server` |
 | `documents` | `file-text`, `document-text`, `file-detail`, `document`, `docs`, `file` |
 | `downloads` | `download`, `arrow-download`, `download-simple` |
+| `dropbox` | `dropbox-logo` |
 | `file` | `document` |
 | `forward` | `arrow-right`, `right`, `arrow-forward` |
+| `games` | `game-controller`, `gamepad`, `device-gamepad`, `gamepad-2`, `game`, `sports-esports`, `controller`, `game-controller-03`, `xbox-controller`, `game-2`, `joystick`, `game-two` |
+| `globe` | `world`, `earth`, `language`, `global`, `public`, `globe-02`, `planet` |
+| `google-drive` | `googledrive`, `google-drive-logo` |
+| `heart` | `favorite`, `favourite` |
 | `hidden` | `eye-slash`, `eye-off`, `eye-closed`, `eye-close`, `visibility-off`, `hide` |
 | `home` | `house` |
+| `icloud` | `apple-icloud` |
 | `info` | `info-circle`, `information-circle`, `information`, `info-box` |
+| `key` | `vpn-key`, `key-01`, `key-2` |
 | `lock` | `lock-simple`, `lock-closed`, `lock-01`, `lock-on`, `locked`, `padlock`, `lock-alt`, `square-lock-01` |
+| `mail` | `envelope`, `email`, `mail-01`, `envelope-simple` |
+| `mega` | `megasync` |
 | `menu` | `list`, `list-bullets`, `menu-fold` |
+| `money` | `wallet`, `payments`, `wallet-01`, `bank`, `coin`, `cash` |
 | `music` | `music-notes`, `music-note` |
+| `onedrive` | `microsoftonedrive`, `one-drive` |
+| `package` | `box`, `cube`, `inventory-2`, `box-3`, `package-2`, `product` |
 | `paste` | `clipboard`, `clipboard-paste`, `content-paste`, `clipboard-text`, `copy-paste` |
+| `phone` | `device-mobile`, `smartphone`, `mobile`, `smart-phone-01`, `cellphone`, `device-phone`, `iphone` |
 | `pictures` | `image`, `photo`, `picture` |
+| `proton-drive` | `protondrive` |
 | `refresh` | `arrow-clockwise`, `refresh-cw`, `arrow-sync`, `reload` |
 | `rename` | `pencil-simple`, `pencil`, `edit`, `pen`, `pencil-edit-01`, `edit-02`, `edit-2`, `write` |
+| `school` | `graduation-cap`, `mortarboard`, `hat-graduation`, `graduation`, `academic-cap`, `degree-hat`, `education` |
 | `search` | `magnifying-glass`, `search-01`, `magnifier`, `search-2`, `magnify` |
+| `server` | `hard-drives`, `dns`, `servers`, `database` |
 | `settings` | `gear-six`, `cog`, `gear`, `setting` |
+| `star` | `grade` |
 | `terminal` | `terminal-window`, `terminal-2`, `command-line`, `console`, `window-terminal`, `terminal-box`, `code-box` |
 | `text` | `file-text`, `document-text`, `file-detail`, `document`, `docs`, `file` |
+| `tools` | `wrench`, `tool`, `build`, `repair`, `wrench-01`, `spanner`, `hammer` |
 | `trash` | `delete`, `delete-bin`, `delete-02`, `bin`, `delete-2`, `trash-2` |
 | `up` | `arrow-up`, `arrow-upward` |
+| `user` | `person`, `account-circle`, `user-circle`, `user-3` |
 | `videos` | `film-strip`, `film`, `video`, `movie` |
 | `visible` | `eye`, `visibility`, `show` |
 | `window` | `app-window`, `window-new`, `browser`, `browser-window`, `application`, `open-in-new` |
+| `work` | `briefcase`, `portfolio`, `bag` |
 
 ## 3. An Iconify set
 
