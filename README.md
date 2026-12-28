@@ -38,7 +38,7 @@ curl -fsSL https://github.com/usrutils/usrfm/raw/main/packaging/install.sh | sh
 
 | System | Installer | Portable |
 |---|---|---|
-| Linux | `.deb` or `.rpm` | `linux-…-portable.tar.gz` |
+| Linux | `.deb`, `.rpm`, or `.pkg.tar.zst` for Arch | `linux-…-portable.tar.gz` |
 | Windows | `windows-x86_64-setup.exe` | `windows-x86_64-portable.zip` |
 | macOS | `.dmg`: `aarch64` for Apple processors, `x86_64` for Intel | `macos-…-portable.zip` |
 
@@ -93,7 +93,7 @@ Also in there:
 | [Command line](https://fm.usrutils.org/reference/command-line/) | `usrfm --help` in more words |
 | [Files and privacy](https://fm.usrutils.org/reference/files/) | What usrfm writes, and where |
 | [Memory and start time](https://fm.usrutils.org/reference/memory/) | What the quick start costs, and how to turn it off |
-| [Versions](https://fm.usrutils.org/versions/) | Why it is called `2.1-rw` |
+| [Versions](https://fm.usrutils.org/versions/) | Why it is called `2.2-rw` |
 
 ## Planned
 

@@ -23,7 +23,15 @@ Run it again to update. It writes three files:
 | `~/.local/share/applications/org.usrutils.usrfm.desktop` | The entry in your app menu |
 | `~/.local/share/icons/hicolor/scalable/apps/org.usrutils.usrfm.svg` | The icon |
 
-For Debian and Ubuntu there is a `.deb`, for Fedora an `.rpm`. Install the downloaded file with `sudo apt install ./FILE.deb` or `sudo dnf install ./FILE.rpm`. To update, install the newer file.
+There are also packages for the whole system. Install the downloaded file like this:
+
+| System | Command |
+|---|---|
+| Debian, Ubuntu | `sudo apt install ./FILE.deb` |
+| Fedora | `sudo dnf install ./FILE.rpm` |
+| Arch, CachyOS, Manjaro | `sudo pacman -U ./FILE.pkg.tar.zst` |
+
+They do not update by themselves. To update, install the newer file.
 
 usrfm needs glibc 2.35 or newer: Ubuntu 22.04, Debian 12, Fedora 36 or later. There are builds for x86_64 and aarch64.
 
@@ -86,6 +94,6 @@ On Linux, `tools/install-linux.sh` builds usrfm and installs it to the same plac
 - **Script:** `curl -fsSL https://github.com/usrutils/usrfm/raw/main/packaging/install.sh | sh -s -- --uninstall`
 - **Windows:** like every other program, in the Windows settings under **Apps**
 - **macOS:** move usrfm from Applications to the trash
-- **.deb and .rpm:** `sudo apt remove usrfm` or `sudo dnf remove usrfm`
+- **Packages:** `sudo apt remove usrfm`, `sudo dnf remove usrfm` or `sudo pacman -R usrfm`
 
 Your settings stay. [Files and privacy](../reference/files.md) lists the folders with them and with the cache.

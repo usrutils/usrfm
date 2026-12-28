@@ -8,7 +8,7 @@
 | Folder or file | For | State |
 |---|---|---|
 | `aur/` | Arch: `usrfm-bin`, `usrfm`, `usrfm-git` | Ready for the first release |
-| `nfpm.yaml`, `linux/` | `.deb` and `.rpm` | Made by the release workflow |
+| `nfpm.yaml`, `linux/` | `.deb`, `.rpm`, and `.pkg.tar.zst` for Arch | Made by the release workflow |
 | `install.sh` | Linux and macOS, without root | Ready for the first release |
 | `../flake.nix` | Nix on Linux | Not tried yet. Run `nix flake lock` once and commit `flake.lock` |
 | `macos/` | `usrfm.app` | Made by the release workflow |

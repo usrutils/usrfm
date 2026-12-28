@@ -10,7 +10,7 @@ The examples use 13.1-rwx.
 ## Once, before the first release
 
 - Make the repository public. The links in the packages and install scripts do not work while it is private.
-- Make an account on [aur.archlinux.org](https://aur.archlinux.org) and add an SSH key to it. Check that the names `usrfm`, `usrfm-bin` and `usrfm-git` are free.
+- When the AUR takes new accounts again (closed on 28 December 2026): make an account on [aur.archlinux.org](https://aur.archlinux.org) and add an SSH key to it. Check that the names `usrfm`, `usrfm-bin` and `usrfm-git` are free.
 - Start the Check workflow once by hand (Actions > Check > Run workflow), and see if macOS and Windows build.
 
 ## Every release
@@ -71,6 +71,7 @@ For the website. They work after the first release is published.
 | Script, Linux and macOS | `curl -fsSL https://github.com/usrutils/usrfm/raw/main/packaging/install.sh \| sh` |
 | Script, a certain version | the same with `\| sh -s -- --version 13.1-rwx` |
 | Script, uninstall | the same with `\| sh -s -- --uninstall` |
+| Arch, without the AUR | `sudo pacman -U ./usrfm-13.1-rwx-linux-x86_64.pkg.tar.zst` |
 | Arch, ready to use | `paru -S usrfm-bin` |
 | Arch, built from the release | `paru -S usrfm` |
 | Arch, newest source | `paru -S usrfm-git` |
@@ -90,7 +91,7 @@ Later, after the tests on macOS and Windows:
 
 Without `--version`, the scripts take the newest `rwx`. As long as there is none, they take the newest `rw`, and then the newest `r`.
 
-The .deb and .rpm do not come from a repository, so apt and dnf do not update them. Install the newer file to update.
+The .deb, .rpm and .pkg.tar.zst do not come from a repository, so apt, dnf and pacman do not update them. Install the newer file to update.
 
 No package adds an entry to autostart. usrfm does that itself when somebody turns on "Get ready at login". If you remove a package after that, delete `~/.config/autostart/org.usrutils.usrfm.desktop` too. `install.sh --uninstall` does it for you.
 

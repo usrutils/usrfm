@@ -1,13 +1,13 @@
 # SPDX-FileCopyrightText: 2026 Arne K.
 # SPDX-License-Identifier: EUPL-1.2
 #
-# The .deb and .rpm. packaging/linux/packages.sh sets the variables and calls nfpm.
+# The .deb, .rpm and the package for pacman. packaging/linux/packages.sh sets the variables and calls nfpm.
 #
 # Of the libraries, readelf -d shows libxcb, libxkbcommon, libxkbcommon-x11 and libgcc. GPUI loads
 # the others while it runs: libvulkan.so.1, libEGL.so.1 where there is no Vulkan, and on Wayland
 # libwayland-client.so.0 and libwayland-egl.so.1.
 #
-# There are no scripts: apt and dnf update the app menu and the icons by themselves.
+# There are no scripts: apt, dnf and pacman update the app menu and the icons by themselves.
 
 name: usrfm
 arch: ${NFPM_ARCH}
@@ -57,6 +57,11 @@ contents:
     packager: rpm
     file_info:
       mode: 0644
+  - src: LICENSE
+    dst: /usr/share/licenses/usrfm/LICENSE
+    packager: archlinux
+    file_info:
+      mode: 0644
   - src: REUSE.toml
     dst: /usr/share/doc/usrfm/REUSE.toml
     file_info:
@@ -64,6 +69,9 @@ contents:
   - src: LICENSES
     dst: /usr/share/doc/usrfm/LICENSES
     type: tree
+
+archlinux:
+  packager: Arne K.
 
 overrides:
   deb:
@@ -108,3 +116,14 @@ overrides:
       - git
       - polkit
       - xdg-desktop-portal
+  # As in packaging/aur. nfpm cannot write optional dependencies for pacman.
+  archlinux:
+    depends:
+      - glibc
+      - hicolor-icon-theme
+      - libgcc
+      - libxcb
+      - libxkbcommon
+      - libxkbcommon-x11
+      - vulkan-icd-loader
+      - wayland

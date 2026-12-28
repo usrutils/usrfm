@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Arne K.
 # SPDX-License-Identifier: EUPL-1.2
 #
-# Makes the .deb and .rpm from a built usrfm.
+# Makes the .deb, .rpm and .pkg.tar.zst from a built usrfm.
 #
 # Usage: packages.sh NFPM BINARY ARCH OUT_DIR
 #   ARCH is x86_64 or aarch64.
@@ -39,9 +39,19 @@ trap 'rm -rf -- "$work"' EXIT
 install -m 755 "$binary" "$work/usrfm"
 export BINARY=$work/usrfm
 
+# pacman shows the description in one line, so it only gets the first one.
+awk '/^description:/ { print; getline; print; skip = 1; next } /^[^ ]|^$/ { skip = 0 } !skip' \
+    "$root/packaging/nfpm.yaml" >"$work/archlinux.yaml"
+
 # The paths in nfpm.yaml start at the root of the source.
 cd "$root"
-for format in deb rpm; do
-    "$nfpm" package --config packaging/nfpm.yaml --packager "$format" \
-        --target "$out/usrfm-$version-linux-$arch.$format"
+for format in deb rpm archlinux; do
+    ending=$format
+    config=packaging/nfpm.yaml
+    if [[ $format == archlinux ]]; then
+        ending=pkg.tar.zst
+        config=$work/archlinux.yaml
+    fi
+    "$nfpm" package --config "$config" --packager "$format" \
+        --target "$out/usrfm-$version-linux-$arch.$ending"
 done

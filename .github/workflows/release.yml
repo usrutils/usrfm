@@ -98,6 +98,15 @@ jobs:
           sudo apt-get install -qy --no-install-recommends ./dist/*.deb rpm
           /usr/bin/usrfm --version
           rpm -qp --requires --list dist/*.rpm
+      # There is no Arch image for aarch64. That package has the same content and dependencies.
+      - name: Try the package in Arch Linux
+        if: matrix.arch == 'x86_64'
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" archlinux:latest sh -euc '
+            pacman -Syu --noconfirm
+            pacman -U --noconfirm /dist/*.pkg.tar.zst
+            usrfm --version
+            pacman -Qkk usrfm'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-${{ matrix.arch }}

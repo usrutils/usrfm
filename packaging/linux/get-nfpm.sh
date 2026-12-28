@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Arne K.
 # SPDX-License-Identifier: EUPL-1.2
 #
-# Downloads nfpm, which makes the .deb and .rpm, and checks it against the checksums here.
+# Downloads nfpm, which makes the packages for Linux, and checks it against the checksums here.
 #
 # Usage: get-nfpm.sh DIR
 
