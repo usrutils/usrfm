@@ -1328,6 +1328,37 @@ pub(super) fn get_xkb_compose_state(cx: &xkb::Context) -> Option<xkb::compose::S
 #[cfg(feature = "wayland")]
 pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// Files that another program copied, from a `text/uri-list`. None if one of them is not a file.
+/// `text` is what the program offers as text. Without it, the paths are the text.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn copied_files(list: &[u8], text: Option<String>) -> Option<gpui::ClipboardItem> {
+    let list = std::str::from_utf8(list).ok()?;
+    let paths = list
+        .split(['\r', '\n', '\0'])
+        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
+        .map(|line| url::Url::parse(line.trim()).ok()?.to_file_path().ok())
+        .collect::<Option<Vec<PathBuf>>>()?;
+    if paths.is_empty() {
+        return None;
+    }
+    let text = text.filter(|text| !text.is_empty()).unwrap_or_else(|| {
+        let lines: Vec<_> = paths.iter().map(|path| path.to_string_lossy()).collect();
+        lines.join("\n")
+    });
+    Some(gpui::ClipboardItem {
+        entries: vec![
+            gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(paths.into())),
+            gpui::ClipboardEntry::String(gpui::ClipboardString::new(text)),
+        ],
+    })
+}
+
+/// Whether this text is a list of links to files, so that it can be offered as files too.
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn is_file_list(text: &str) -> bool {
+    !text.is_empty() && text.lines().all(|line| line.starts_with("file:///"))
+}
+
 #[cfg(feature = "wayland")]
 pub(super) fn read_fd_with_timeout(
     mut fd: filedescriptor::FileDescriptor,
@@ -1929,6 +1960,26 @@ mod tests {
                 released.fetch_add(1, SeqCst);
             })
         }
+    }
+
+    #[test]
+    fn reads_copied_files() {
+        let read = |list: &str| {
+            let item = copied_files(list.as_bytes(), None)?;
+            let gpui::ClipboardEntry::ExternalPaths(paths) = &item.entries[0] else {
+                panic!("no paths");
+            };
+            Some((paths.paths().to_vec(), item.text().unwrap()))
+        };
+        let files = vec![PathBuf::from("/a/b c.png"), PathBuf::from("/ä")];
+        // With the line breaks of KDE, and a comment.
+        let list = "# two\r\nfile:///a/b%20c.png\r\nfile:///%C3%A4\r\n";
+        assert_eq!(read(list), Some((files, "/a/b c.png\n/ä".into())));
+        for list in ["", "https://example.org/", "file:///a\nhttps://example.org/", "text"] {
+            assert_eq!(read(list), None, "{list}");
+        }
+        assert!(is_file_list("file:///a\nfile:///b"));
+        assert!(!is_file_list("") && !is_file_list("file:///a\ntext"));
     }
 
     #[cfg(feature = "wayland")]

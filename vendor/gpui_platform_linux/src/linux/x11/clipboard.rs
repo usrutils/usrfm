@@ -47,6 +47,7 @@ use x11rb::{
     wrapper::ConnectionExt as _,
 };
 
+use crate::linux::platform::{copied_files, is_file_list};
 use gpui::{ClipboardItem, Image, ImageFormat, hash};
 use gpui_util::collections::FxHashMap;
 use strum::IntoEnumIterator;
@@ -79,7 +80,7 @@ x11rb::atom_manager! {
         TEXT_MIME_UNKNOWN: b"text/plain",
 
         // HTML: b"text/html",
-        // URI_LIST: b"text/uri-list",
+        URI_LIST: b"text/uri-list",
 
         PNG__MIME: ImageFormat::mime_type(ImageFormat::Png ).as_bytes(),
         JPEG_MIME: ImageFormat::mime_type(ImageFormat::Jpeg).as_bytes(),
@@ -988,10 +989,18 @@ impl Clipboard {
         selection: ClipboardKind,
         wait: WaitConfig,
     ) -> Result<()> {
-        let data = vec![ClipboardData {
-            bytes: message.into_owned().into_bytes(),
+        let bytes = message.into_owned().into_bytes();
+        let mut data = Vec::new();
+        if std::str::from_utf8(&bytes).is_ok_and(is_file_list) {
+            data.push(ClipboardData {
+                bytes: bytes.clone(),
+                format: self.inner.atoms.URI_LIST,
+            });
+        }
+        data.push(ClipboardData {
+            bytes,
             format: self.inner.atoms.UTF8_STRING,
-        }];
+        });
         self.inner.write(data, selection, wait)
     }
 
@@ -1037,6 +1046,15 @@ impl Clipboard {
             self.inner.atoms.TEXT,
             self.inner.atoms.TEXT_MIME_UNKNOWN,
         ];
+
+        if let Ok(list) = self.inner.read(&[self.inner.atoms.URI_LIST], selection)
+            && copied_files(&list.bytes, None).is_some()
+        {
+            let text = [self.inner.atoms.UTF8_STRING, self.inner.atoms.UTF8_MIME_0];
+            let text = self.inner.read(&text, selection).ok();
+            let text = text.and_then(|text| String::from_utf8(text.bytes).ok());
+            return copied_files(&list.bytes, text).ok_or(Error::ConversionFailure);
+        }
 
         // image formats first, as they are more specific, and read will return the first
         // format that the contents can be converted to

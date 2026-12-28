@@ -159,7 +159,10 @@ fn copies_and_pastes(cx: &mut TestAppContext) {
     let files = Files::new();
     let (view, cx) = open(&files, cx);
     keys(&view, cx, "ctrl-v");
-    assert_eq!(message(&view, cx), "There are no files to paste");
+    assert_eq!(
+        message(&view, cx),
+        "There are no files or pictures to paste"
+    );
     click(&view, cx, "row 1");
     keys(&view, cx, "ctrl-c ctrl-v");
     assert_eq!(names(&view, cx), ["sub", "a (2).txt", "a.txt", "b.txt"]);
@@ -245,6 +248,50 @@ fn the_clipboard_of_others(cx: &mut TestAppContext) {
     keys(&view, cx, "ctrl-v");
     assert_eq!(files.list(""), ["a.txt", "b.txt", "s.txt", "sub"]);
     assert!(files.path("sub/s.txt").exists());
+}
+
+#[gpui::test]
+fn pastes_pictures(cx: &mut TestAppContext) {
+    use gpui::{ClipboardEntry, ClipboardString, Image, ImageFormat};
+    let files = Files::new();
+    let (view, cx) = open(&files, cx);
+    let copy = |bytes: &[u8], name: Option<&str>, cx: &mut VisualTestContext| {
+        let image = Image::from_bytes(ImageFormat::Png, bytes.to_vec());
+        let mut entries = vec![ClipboardEntry::Image(image)];
+        // The way the clipboard of Linux gives the name.
+        entries.extend(name.map(|name| {
+            let entry = ClipboardString::new(String::new()).with_json_metadata(name);
+            ClipboardEntry::String(entry)
+        }));
+        cx.update(|_, cx| cx.write_to_clipboard(ClipboardItem { entries }));
+    };
+    copy(b"one", Some("Screenshot_1.png"), cx);
+    assert!(view.read_with(cx, |this, cx| this.can_paste(cx)));
+    keys(&view, cx, "ctrl-v");
+    assert_eq!(files.read("Screenshot_1.png"), "one");
+    assert_eq!(selected(&view, cx), ["Screenshot_1.png"]);
+    keys(&view, cx, "ctrl-v");
+    assert_eq!(files.read("Screenshot_1 (2).png"), "one");
+    keys(&view, cx, "ctrl-z");
+    assert!(!files.path("Screenshot_1 (2).png").exists());
+
+    // The format counts, and a name cannot lead somewhere else.
+    copy(b"two", Some("photo.v2.JPG"), cx);
+    keys(&view, cx, "ctrl-v");
+    assert_eq!(files.read("photo.v2.png"), "two");
+    for name in [
+        None,
+        Some("../x.png"),
+        Some(".hidden.png"),
+        Some("a/b"),
+        Some(""),
+    ] {
+        copy(b"three", name, cx);
+        keys(&view, cx, "ctrl-v");
+        assert_eq!(files.read("Picture.png"), "three", "{name:?}");
+        keys(&view, cx, "ctrl-z");
+        assert!(!files.path("Picture.png").exists());
+    }
 }
 
 #[gpui::test]

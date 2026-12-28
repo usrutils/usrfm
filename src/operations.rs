@@ -95,6 +95,12 @@ pub struct Clipped {
     pub cut: bool,
 }
 
+/// A picture that another program copied, without a file.
+pub struct Picture {
+    pub name: String,
+    pub bytes: Vec<u8>,
+}
+
 /// The files changed. Windows that show one of the folders read it again.
 pub struct Finished {
     /// Of the operation. 0 for a step that was done without one.
@@ -166,6 +172,27 @@ impl Operations {
         });
         let paths = files.or_else(|| read_links(&text))?;
         (!paths.is_empty()).then_some(Clipped { paths, cut: false })
+    }
+
+    /// A copied picture, such as a screenshot. Text is more likely what was meant if there is both.
+    pub fn picture(cx: &App) -> Option<Picture> {
+        let item = cx.read_from_clipboard()?;
+        if item.text().is_some() {
+            return None;
+        }
+        let entries = item.entries();
+        let image = entries.iter().find_map(|entry| match entry {
+            ClipboardEntry::Image(image) if !image.bytes.is_empty() => Some(image),
+            _ => None,
+        })?;
+        let name = entries.iter().find_map(|entry| match entry {
+            ClipboardEntry::String(name) => name.metadata_json::<String>(),
+            _ => None,
+        });
+        Some(Picture {
+            name: picture_name(name.as_deref(), image.format.extension()),
+            bytes: image.bytes.clone(),
+        })
     }
 
     /// Files that will move when they are pasted.
@@ -566,6 +593,26 @@ pub fn describe(paths: &[PathBuf]) -> String {
 }
 
 // Links as text. GPUI only shares text with other programs on Linux.
+
+/// The name comes from another program, so it must not lead out of the folder or hide the file.
+fn picture_name(suggested: Option<&str>, ending: &str) -> String {
+    let name = suggested.unwrap_or_default().trim();
+    let is_known = |ending: &str| gpui::Img::extensions().contains(&&*ending.to_lowercase());
+    // Only the ending of a picture goes, since the format may be another one here.
+    let stem = match name.rsplit_once('.') {
+        Some((stem, old)) if is_known(old) => stem,
+        _ => name,
+    };
+    let name = format!("{stem}.{ending}");
+    let is_bad = stem.is_empty()
+        || stem.starts_with('.')
+        || name.chars().any(|c| c.is_control() || c == '\\')
+        || crate::file_ops::name_problem(&name).is_some();
+    if is_bad {
+        return format!("Picture.{ending}");
+    }
+    name
+}
 
 fn write_links(paths: &[PathBuf]) -> String {
     let links: Vec<_> = paths.iter().map(|path| write_link(path)).collect();

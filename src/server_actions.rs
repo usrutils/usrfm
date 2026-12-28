@@ -255,19 +255,25 @@ impl OpenedFiles {
 impl Explorer {
     pub(super) fn make_on_server(
         &mut self,
-        name: &'static str,
-        content: Option<&'static [u8]>,
+        name: String,
+        content: Option<Vec<u8>>,
+        rename: bool,
         dir: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = window.window_handle().window_id();
-        let made = smol::unblock(move || make(&dir, name, content));
+        let made = smol::unblock({
+            let name = name.clone();
+            move || make(&dir, &name, content.as_deref())
+        });
         cx.spawn(async move |this, cx| {
             let made = made.await;
             this.update(cx, |this, cx| match made {
                 Ok(path) => {
-                    this.name_next(path.clone());
+                    if rename {
+                        this.name_next(path.clone());
+                    }
                     let operations = this.work.operations.clone();
                     operations.update(cx, |all, cx| all.did(None, path, id, cx));
                 }

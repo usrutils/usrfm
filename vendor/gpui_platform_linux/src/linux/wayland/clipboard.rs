@@ -10,13 +10,18 @@ use strum::IntoEnumIterator;
 use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
 use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
 
-use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
-use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat, hash};
+use crate::linux::platform::{
+    PIPE_READ_TIMEOUT, copied_files, is_file_list, read_fd_with_timeout,
+};
+use gpui::{ClipboardEntry, ClipboardItem, ClipboardString, Image, ImageFormat, hash};
 
 /// Text mime types that we'll offer to other programs.
 pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
     ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
 pub(crate) const FILE_LIST_MIME_TYPE: &str = "text/uri-list";
+
+/// The name that KDE programs suggest for a copied picture.
+const FILE_NAME_MIME_TYPE: &str = "application/x-kde-suggestedfilename";
 
 /// Text mime types that we'll accept from other programs.
 pub(crate) const ALLOWED_TEXT_MIME_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
@@ -117,6 +122,26 @@ impl<T: ReceiveData> DataOffer<T> {
         Some(ClipboardItem::new_string(result))
     }
 
+    fn read_files(&self, connection: &Connection) -> Option<ClipboardItem> {
+        if !self.has_mime_type(FILE_LIST_MIME_TYPE) {
+            return None;
+        }
+        let list = self.read_bytes(connection, FILE_LIST_MIME_TYPE)?;
+        copied_files(&list, None)?;
+        let text = self.read_text(connection).and_then(|item| item.text());
+        copied_files(&list, text)
+    }
+
+    /// As an entry without text, so that it is not pasted as one.
+    fn read_file_name(&self, connection: &Connection) -> Option<ClipboardEntry> {
+        if !self.has_mime_type(FILE_NAME_MIME_TYPE) {
+            return None;
+        }
+        let name = String::from_utf8(self.read_bytes(connection, FILE_NAME_MIME_TYPE)?).ok()?;
+        let entry = ClipboardString::new(String::new()).with_json_metadata(name);
+        Some(ClipboardEntry::String(entry))
+    }
+
     fn read_image(&self, connection: &Connection) -> Option<ClipboardItem> {
         for format in ImageFormat::iter() {
             let mime_type = format.mime_type();
@@ -126,9 +151,9 @@ impl<T: ReceiveData> DataOffer<T> {
 
             if let Some(bytes) = self.read_bytes(connection, mime_type) {
                 let id = hash(&bytes);
-                return Some(ClipboardItem {
-                    entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
-                });
+                let mut entries = vec![ClipboardEntry::Image(Image { format, bytes, id })];
+                entries.extend(self.read_file_name(connection));
+                return Some(ClipboardItem { entries });
             }
         }
         None
@@ -170,6 +195,12 @@ impl Clipboard {
         self.current_primary_offer = data_offer;
     }
 
+    /// Whether the contents are links to files.
+    pub fn has_files(&self) -> bool {
+        let text = self.contents.as_ref().and_then(|contents| contents.text());
+        text.is_some_and(|text| is_file_list(&text))
+    }
+
     pub fn self_mime(&self) -> String {
         self.self_mime.clone()
     }
@@ -201,7 +232,8 @@ impl Clipboard {
         }
 
         let item = offer
-            .read_text(&self.connection)
+            .read_files(&self.connection)
+            .or_else(|| offer.read_text(&self.connection))
             .or_else(|| offer.read_image(&self.connection))?;
 
         self.cached_read = Some(item.clone());

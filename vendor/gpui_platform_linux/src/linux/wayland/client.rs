@@ -1527,6 +1527,9 @@ impl WaylandConnection {
             };
             let data_source = data_device_manager
                 .create_data_source(&state.globals.qh, DataSourceKind::Clipboard);
+            if state.clipboard.has_files() {
+                data_source.offer(FILE_LIST_MIME_TYPE.to_string());
+            }
             for mime_type in TEXT_MIME_TYPES {
                 data_source.offer(mime_type.to_string());
             }

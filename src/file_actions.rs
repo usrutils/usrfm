@@ -292,7 +292,8 @@ impl Explorer {
             }
             action => {
                 if let Some((name, content)) = new_file(action) {
-                    self.make_new(name, content, dir.to_path_buf(), window, cx);
+                    let content = content.map(<[u8]>::to_vec);
+                    self.make_new(name.into(), content, true, dir.to_path_buf(), window, cx);
                 }
             }
         }
@@ -300,13 +301,17 @@ impl Explorer {
 
     /// Whether `Paste` in the menu can do something.
     pub(super) fn can_paste(&self, cx: &gpui::App) -> bool {
-        self.work.operations.read(cx).clipped(cx).is_some()
+        self.work.operations.read(cx).clipped(cx).is_some() || Operations::picture(cx).is_some()
     }
 
     fn paste(&mut self, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let operations = self.work.operations.clone();
         let Some(clipped) = operations.read(cx).clipped(cx) else {
-            return self.report("There are no files to paste".into(), cx);
+            if let Some(picture) = Operations::picture(cx) {
+                let bytes = Some(picture.bytes);
+                return self.make_new(picture.name, bytes, false, dir, window, cx);
+            }
+            return self.report("There are no files or pictures to paste".into(), cx);
         };
         let id = window.window_handle().window_id();
         operations.update(cx, |operations, cx| {
@@ -332,27 +337,32 @@ impl Explorer {
             .cloned()
     }
 
+    /// Makes a file with this content, or a folder. `rename` asks for its name afterwards.
     fn make_new(
         &mut self,
-        name: &'static str,
-        content: Option<&'static [u8]>,
+        name: String,
+        content: Option<Vec<u8>>,
+        rename: bool,
         dir: PathBuf,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let id = window.window_handle().window_id();
         if is_address(&dir) {
-            return self.make_on_server(name, content, dir, window, cx);
+            return self.make_on_server(name, content, rename, dir, window, cx);
         }
+        let wanted = name.clone();
         let made = cx.background_spawn(async move {
-            let path = file_ops::create(&dir, name, content)?;
+            let path = file_ops::create(&dir, &wanted, content.as_deref())?;
             Ok::<_, std::io::Error>((file_ops::made(&path), path))
         });
         cx.spawn(async move |this, cx| {
             let made = made.await;
             this.update(cx, |this, cx| match made {
                 Ok((change, path)) => {
-                    this.work.rename_next = Some(path.clone());
+                    if rename {
+                        this.work.rename_next = Some(path.clone());
+                    }
                     let operations = this.work.operations.clone();
                     operations.update(cx, |all, cx| all.did(change, path, id, cx));
                 }

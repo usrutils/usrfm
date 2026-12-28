@@ -1,3 +1,70 @@
+--- a/src/linux/platform.rs
++++ b/src/linux/platform.rs
+@@ -1328,6 +1328,37 @@
+ #[cfg(feature = "wayland")]
+ pub(super) const PIPE_READ_TIMEOUT: Duration = Duration::from_secs(4);
+ 
++/// Files that another program copied, from a `text/uri-list`. None if one of them is not a file.
++/// `text` is what the program offers as text. Without it, the paths are the text.
++#[cfg(any(feature = "wayland", feature = "x11"))]
++pub(super) fn copied_files(list: &[u8], text: Option<String>) -> Option<gpui::ClipboardItem> {
++    let list = std::str::from_utf8(list).ok()?;
++    let paths = list
++        .split(['\r', '\n', '\0'])
++        .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
++        .map(|line| url::Url::parse(line.trim()).ok()?.to_file_path().ok())
++        .collect::<Option<Vec<PathBuf>>>()?;
++    if paths.is_empty() {
++        return None;
++    }
++    let text = text.filter(|text| !text.is_empty()).unwrap_or_else(|| {
++        let lines: Vec<_> = paths.iter().map(|path| path.to_string_lossy()).collect();
++        lines.join("\n")
++    });
++    Some(gpui::ClipboardItem {
++        entries: vec![
++            gpui::ClipboardEntry::ExternalPaths(gpui::ExternalPaths(paths.into())),
++            gpui::ClipboardEntry::String(gpui::ClipboardString::new(text)),
++        ],
++    })
++}
++
++/// Whether this text is a list of links to files, so that it can be offered as files too.
++#[cfg(any(feature = "wayland", feature = "x11"))]
++pub(super) fn is_file_list(text: &str) -> bool {
++    !text.is_empty() && text.lines().all(|line| line.starts_with("file:///"))
++}
++
+ #[cfg(feature = "wayland")]
+ pub(super) fn read_fd_with_timeout(
+     mut fd: filedescriptor::FileDescriptor,
+@@ -1931,6 +1962,26 @@
+         }
+     }
+ 
++    #[test]
++    fn reads_copied_files() {
++        let read = |list: &str| {
++            let item = copied_files(list.as_bytes(), None)?;
++            let gpui::ClipboardEntry::ExternalPaths(paths) = &item.entries[0] else {
++                panic!("no paths");
++            };
++            Some((paths.paths().to_vec(), item.text().unwrap()))
++        };
++        let files = vec![PathBuf::from("/a/b c.png"), PathBuf::from("/ä")];
++        // With the line breaks of KDE, and a comment.
++        let list = "# two\r\nfile:///a/b%20c.png\r\nfile:///%C3%A4\r\n";
++        assert_eq!(read(list), Some((files, "/a/b c.png\n/ä".into())));
++        for list in ["", "https://example.org/", "file:///a\nhttps://example.org/", "text"] {
++            assert_eq!(read(list), None, "{list}");
++        }
++        assert!(is_file_list("file:///a\nfile:///b"));
++        assert!(!is_file_list("") && !is_file_list("file:///a\ntext"));
++    }
++
+     #[cfg(feature = "wayland")]
+     mod read_fd_with_timeout {
+         use super::super::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
 --- a/src/linux/wayland/client.rs
 +++ b/src/linux/wayland/client.rs
 @@ -427,6 +427,28 @@
@@ -51,7 +118,17 @@
              },
              external_drag: None,
              click: ClickState {
-@@ -2934,8 +2962,12 @@
+@@ -1499,6 +1527,9 @@
+             };
+             let data_source = data_device_manager
+                 .create_data_source(&state.globals.qh, DataSourceKind::Clipboard);
++            if state.clipboard.has_files() {
++                data_source.offer(FILE_LIST_MIME_TYPE.to_string());
++            }
+             for mime_type in TEXT_MIME_TYPES {
+                 data_source.offer(mime_type.to_string());
+             }
+@@ -2934,8 +2965,12 @@
                      };
                      let uri_read_generation = state.drag.begin_uri_read();
  
@@ -66,7 +143,7 @@
  
                      let pipe = Pipe::new().unwrap();
                      data_offer.receive(FILE_LIST_MIME_TYPE.to_string(), unsafe {
-@@ -2995,10 +3027,14 @@
+@@ -2995,10 +3030,14 @@
                                  position,
                                  gpui::ExternalPaths(paths),
                              );
@@ -81,7 +158,7 @@
                              }
                          })
                          .detach();
-@@ -3017,16 +3053,24 @@
+@@ -3017,16 +3056,24 @@
              }
              wl_data_device::Event::Leave => {
                  let input = state.drag.handle_leave();
@@ -106,7 +183,7 @@
                  }
              }
              _ => {}
-@@ -3050,6 +3094,21 @@
+@@ -3050,6 +3097,21 @@
          let client = this.get_client();
          let mut state = client.borrow_mut();
  
@@ -128,7 +205,7 @@
          if let wl_data_offer::Event::Offer { mime_type } = event {
              // Drag and drop
              if mime_type == FILE_LIST_MIME_TYPE {
-@@ -3332,6 +3391,8 @@
+@@ -3332,6 +3394,8 @@
              window: None,
              position: Point::default(),
              uri_read_generation: 0,
@@ -137,6 +214,93 @@
          }
      }
  
+--- a/src/linux/wayland/clipboard.rs
++++ b/src/linux/wayland/clipboard.rs
+@@ -10,14 +10,19 @@
+ use wayland_client::{Connection, protocol::wl_data_offer::WlDataOffer};
+ use wayland_protocols::wp::primary_selection::zv1::client::zwp_primary_selection_offer_v1::ZwpPrimarySelectionOfferV1;
+ 
+-use crate::linux::platform::{PIPE_READ_TIMEOUT, read_fd_with_timeout};
+-use gpui::{ClipboardEntry, ClipboardItem, Image, ImageFormat, hash};
++use crate::linux::platform::{
++    PIPE_READ_TIMEOUT, copied_files, is_file_list, read_fd_with_timeout,
++};
++use gpui::{ClipboardEntry, ClipboardItem, ClipboardString, Image, ImageFormat, hash};
+ 
+ /// Text mime types that we'll offer to other programs.
+ pub(crate) const TEXT_MIME_TYPES: [&str; 3] =
+     ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain"];
+ pub(crate) const FILE_LIST_MIME_TYPE: &str = "text/uri-list";
+ 
++/// The name that KDE programs suggest for a copied picture.
++const FILE_NAME_MIME_TYPE: &str = "application/x-kde-suggestedfilename";
++
+ /// Text mime types that we'll accept from other programs.
+ pub(crate) const ALLOWED_TEXT_MIME_TYPES: [&str; 2] = ["text/plain;charset=utf-8", "UTF8_STRING"];
+ 
+@@ -117,6 +122,26 @@
+         Some(ClipboardItem::new_string(result))
+     }
+ 
++    fn read_files(&self, connection: &Connection) -> Option<ClipboardItem> {
++        if !self.has_mime_type(FILE_LIST_MIME_TYPE) {
++            return None;
++        }
++        let list = self.read_bytes(connection, FILE_LIST_MIME_TYPE)?;
++        copied_files(&list, None)?;
++        let text = self.read_text(connection).and_then(|item| item.text());
++        copied_files(&list, text)
++    }
++
++    /// As an entry without text, so that it is not pasted as one.
++    fn read_file_name(&self, connection: &Connection) -> Option<ClipboardEntry> {
++        if !self.has_mime_type(FILE_NAME_MIME_TYPE) {
++            return None;
++        }
++        let name = String::from_utf8(self.read_bytes(connection, FILE_NAME_MIME_TYPE)?).ok()?;
++        let entry = ClipboardString::new(String::new()).with_json_metadata(name);
++        Some(ClipboardEntry::String(entry))
++    }
++
+     fn read_image(&self, connection: &Connection) -> Option<ClipboardItem> {
+         for format in ImageFormat::iter() {
+             let mime_type = format.mime_type();
+@@ -126,9 +151,9 @@
+ 
+             if let Some(bytes) = self.read_bytes(connection, mime_type) {
+                 let id = hash(&bytes);
+-                return Some(ClipboardItem {
+-                    entries: vec![ClipboardEntry::Image(Image { format, bytes, id })],
+-                });
++                let mut entries = vec![ClipboardEntry::Image(Image { format, bytes, id })];
++                entries.extend(self.read_file_name(connection));
++                return Some(ClipboardItem { entries });
+             }
+         }
+         None
+@@ -170,6 +195,12 @@
+         self.current_primary_offer = data_offer;
+     }
+ 
++    /// Whether the contents are links to files.
++    pub fn has_files(&self) -> bool {
++        let text = self.contents.as_ref().and_then(|contents| contents.text());
++        text.is_some_and(|text| is_file_list(&text))
++    }
++
+     pub fn self_mime(&self) -> String {
+         self.self_mime.clone()
+     }
+@@ -201,7 +232,8 @@
+         }
+ 
+         let item = offer
+-            .read_text(&self.connection)
++            .read_files(&self.connection)
++            .or_else(|| offer.read_text(&self.connection))
+             .or_else(|| offer.read_image(&self.connection))?;
+ 
+         self.cached_read = Some(item.clone());
 --- a/src/linux/wayland/window.rs
 +++ b/src/linux/wayland/window.rs
 @@ -148,6 +148,8 @@
@@ -178,3 +342,60 @@
          let state = self.borrow();
          if let (Some(activation), Some(app_id)) = (&state.globals.activation, state.app_id.clone())
          {
+--- a/src/linux/x11/clipboard.rs
++++ b/src/linux/x11/clipboard.rs
+@@ -47,6 +47,7 @@
+     wrapper::ConnectionExt as _,
+ };
+ 
++use crate::linux::platform::{copied_files, is_file_list};
+ use gpui::{ClipboardItem, Image, ImageFormat, hash};
+ use gpui_util::collections::FxHashMap;
+ use strum::IntoEnumIterator;
+@@ -79,7 +80,7 @@
+         TEXT_MIME_UNKNOWN: b"text/plain",
+ 
+         // HTML: b"text/html",
+-        // URI_LIST: b"text/uri-list",
++        URI_LIST: b"text/uri-list",
+ 
+         PNG__MIME: ImageFormat::mime_type(ImageFormat::Png ).as_bytes(),
+         JPEG_MIME: ImageFormat::mime_type(ImageFormat::Jpeg).as_bytes(),
+@@ -988,10 +989,18 @@
+         selection: ClipboardKind,
+         wait: WaitConfig,
+     ) -> Result<()> {
+-        let data = vec![ClipboardData {
+-            bytes: message.into_owned().into_bytes(),
++        let bytes = message.into_owned().into_bytes();
++        let mut data = Vec::new();
++        if std::str::from_utf8(&bytes).is_ok_and(is_file_list) {
++            data.push(ClipboardData {
++                bytes: bytes.clone(),
++                format: self.inner.atoms.URI_LIST,
++            });
++        }
++        data.push(ClipboardData {
++            bytes,
+             format: self.inner.atoms.UTF8_STRING,
+-        }];
++        });
+         self.inner.write(data, selection, wait)
+     }
+ 
+@@ -1038,6 +1047,15 @@
+             self.inner.atoms.TEXT_MIME_UNKNOWN,
+         ];
+ 
++        if let Ok(list) = self.inner.read(&[self.inner.atoms.URI_LIST], selection)
++            && copied_files(&list.bytes, None).is_some()
++        {
++            let text = [self.inner.atoms.UTF8_STRING, self.inner.atoms.UTF8_MIME_0];
++            let text = self.inner.read(&text, selection).ok();
++            let text = text.and_then(|text| String::from_utf8(text.bytes).ok());
++            return copied_files(&list.bytes, text).ok_or(Error::ConversionFailure);
++        }
++
+         // image formats first, as they are more specific, and read will return the first
+         // format that the contents can be converted to
+         let mut format_atoms = Vec::with_capacity(image_entries.len() + text_format_atoms.len());

@@ -20,6 +20,10 @@ A drag moves files. Hold <kbd>Ctrl</kbd> to copy them, or <kbd>Option</kbd> on a
 
 ### To and from other programs
 
+Files that you copy in another file manager can be pasted in usrfm. If they were cut there, usrfm copies them and leaves the originals. On Linux it also works the other way, from usrfm to other programs.
+
+A copied picture, such as a screenshot from Spectacle, becomes a file when you paste it. It gets the name the program suggests, or `Picture.png`.
+
 You can drop files from other programs on usrfm. They are copied, because the other program may still need them. On Linux with Wayland, hold <kbd>Ctrl</kbd> to move them.
 
 On Linux with Wayland you can also drag files out of the usrfm window, for example into a mail, a chat or another file manager. On X11, Windows and macOS this does not work yet, because the UI framework cannot do it there.
