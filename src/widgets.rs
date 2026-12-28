@@ -5,8 +5,8 @@
 
 use gpui::{
     AnimationExt, AnyElement, AnyView, App, BoxShadow, Context, Div, ElementId, FontWeight,
-    MouseButton, Rgba, SharedString, Stateful, Transformation, Window, div, percentage, prelude::*,
-    px, relative,
+    MouseButton, MouseMoveEvent, Pixels, Point, Rgba, SharedString, Stateful, Transformation,
+    Window, div, percentage, prelude::*, px, relative,
 };
 
 use crate::motion::{fade_in, mix, spring};
@@ -177,6 +177,21 @@ pub fn switch(id: impl Into<SharedString>, on: bool, theme: Theme) -> Stateful<D
 
 pub fn problem(text: String, theme: Theme) -> Div {
     div().text_color(theme.danger).child(text)
+}
+
+/// Whether the pointer has left the place where it pressed the title bar. The hand often trembles
+/// during a double click, and that must not move the window.
+pub fn starts_move(pressed: &mut Option<Point<Pixels>>, event: &MouseMoveEvent) -> bool {
+    let Some(from) = *pressed else { return false };
+    if !event.dragging() {
+        *pressed = None;
+        return false;
+    }
+    let far = (event.position - from).magnitude() > 3.;
+    if far {
+        *pressed = None;
+    }
+    far
 }
 
 /// Keeps a click on a control in the title bar from moving the window.
@@ -381,4 +396,31 @@ pub fn code_block(text: impl Into<SharedString>, theme: Theme) -> Div {
         .border_color(theme.border)
         .text_size(px(12.))
         .line_height(px(20.))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::point;
+
+    use super::*;
+
+    #[test]
+    fn a_trembling_click_does_not_move_the_window() {
+        let at = |x: f32, button| MouseMoveEvent {
+            position: point(px(x), px(10.)),
+            pressed_button: button,
+            modifiers: Default::default(),
+        };
+        let held = Some(MouseButton::Left);
+        let mut pressed = Some(point(px(50.), px(10.)));
+        assert!(!starts_move(&mut pressed, &at(50., held)));
+        assert!(!starts_move(&mut pressed, &at(52., held)));
+        assert!(starts_move(&mut pressed, &at(58., held)));
+        // Only once for each press.
+        assert!(!starts_move(&mut pressed, &at(90., held)));
+
+        let mut pressed = Some(point(px(50.), px(10.)));
+        assert!(!starts_move(&mut pressed, &at(90., None)));
+        assert_eq!(pressed, None);
+    }
 }

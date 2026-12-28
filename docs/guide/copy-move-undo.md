@@ -26,7 +26,7 @@ A copied picture, such as a screenshot from Spectacle, becomes a file when you p
 
 You can drop files from other programs on usrfm. They are copied, because the other program may still need them. On Linux with Wayland, hold <kbd>Ctrl</kbd> to move them.
 
-On Linux with Wayland you can also drag files out of the usrfm window, for example into a mail, a chat or another file manager. On X11, Windows and macOS this does not work yet, because the UI framework cannot do it there.
+You can also drag files out of the usrfm window, for example into a mail, a chat or another file manager. The other program decides whether it copies or moves them. In Windows Explorer that depends on the drive, as usual: on the same one it moves, and <kbd>Ctrl</kbd> copies. On Linux this needs Wayland. On X11 it does not work yet, because the UI framework cannot do it there.
 
 The **New** submenu of the right-click menu makes a folder, a text file, a Markdown file, or an empty document, spreadsheet or presentation in OpenDocument format.
 

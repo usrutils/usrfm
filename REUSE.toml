@@ -161,9 +161,9 @@ precedence = "override"
 SPDX-FileCopyrightText = ["2003 Bitstream, Inc.", "2006 Tavmjong Bah"]
 SPDX-License-Identifier = "LicenseRef-DejaVu"
 
-# GPUI for Linux with one small change, see vendor/README.md.
+# GPUI for Linux and Windows with small changes, see vendor/README.md.
 [[annotations]]
-path = ["vendor/gpui_platform_linux/**", "vendor/gpui_platform_linux.patch"]
+path = ["vendor/gpui_platform_linux/**", "vendor/gpui_platform_linux.patch", "vendor/gpui_platform_windows/**", "vendor/gpui_platform_windows.patch"]
 precedence = "override"
 SPDX-FileCopyrightText = "Zed Industries, Inc."
 SPDX-License-Identifier = "Apache-2.0"

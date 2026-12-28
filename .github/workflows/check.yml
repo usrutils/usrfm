@@ -49,7 +49,7 @@ jobs:
       - name: Test
         run: cargo test --locked
 
-  # Nobody has used usrfm on macOS or Windows yet, so these may fail without failing the whole
+  # Few people have used usrfm on macOS or Windows yet, so these may fail without failing the whole
   # check. Remove continue-on-error for a system as soon as usrfm runs there. They do not run for
   # pull requests, because GitHub counts their minutes several times in private repositories.
   others:
@@ -84,6 +84,16 @@ jobs:
         run: cargo build --locked
       - name: Test
         run: cargo test --locked
+      - name: Use the window with the mouse
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        run: packaging/windows/window-test.ps1 -Program target/debug/usrfm.exe -Out pictures
+      - name: Keep the pictures
+        if: runner.os == 'Windows' && !cancelled()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-test
+          path: pictures/*
 
   files:
     name: Scripts and licenses

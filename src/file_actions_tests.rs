@@ -709,6 +709,22 @@ fn files_from_other_programs_are_copied(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_list_goes_on_when_a_drag_leaves(cx: &mut TestAppContext) {
+    let files = Files::new();
+    let (view, cx) = open(&files, cx);
+    let at = center(cx, "row 0");
+    let paths = gpui::ExternalPaths([files.0.join("other.txt")].into_iter().collect());
+    cx.simulate_event(FileDropEvent::Entered {
+        position: at,
+        paths,
+    });
+    cx.simulate_event(FileDropEvent::Pending { position: at });
+    assert!(view.read_with(cx, |this, cx| this.is_in_use(cx)));
+    cx.simulate_event(FileDropEvent::Exited);
+    assert!(!view.read_with(cx, |this, cx| this.is_in_use(cx)));
+}
+
+#[gpui::test]
 fn control_moves_what_comes_from_other_programs(cx: &mut TestAppContext) {
     let files = Files::new();
     fs::write(files.0.join("other.txt"), "other").unwrap();

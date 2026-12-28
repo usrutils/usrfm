@@ -92,7 +92,7 @@ pub struct Properties {
     pub copied: Option<SharedString>,
     is_ticking: bool,
     /// The title bar was pressed; moving the mouse now moves the window.
-    pub is_moving: bool,
+    pub moving: Option<Point<Pixels>>,
     pub focus: FocusHandle,
     _compare_events: [Subscription; 2],
 }
@@ -150,7 +150,7 @@ impl Properties {
             note: None,
             copied: None,
             is_ticking: false,
-            is_moving: false,
+            moving: None,
             focus: cx.focus_handle(),
             _compare_events: events,
         };

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     Bounds, ClipboardItem, Context, Entity, FocusHandle, Focusable, MouseButton, MouseMoveEvent,
-    NavigationDirection, Pixels, ScrollStrategy, SharedString, Subscription, Task,
+    NavigationDirection, Pixels, Point, ScrollStrategy, SharedString, Subscription, Task,
     UniformListScrollHandle, Window, div, prelude::*, px,
 };
 
@@ -42,6 +42,7 @@ use crate::state::State;
 use crate::theme::{self, SANS, Theme};
 use crate::thumbs::Thumbs;
 use crate::typing::Typing;
+use crate::widgets::starts_move;
 use crate::wormhole_panel::WormholePanel;
 use server_page::Servers;
 
@@ -168,7 +169,7 @@ pub struct Explorer {
     pub dragging: Option<Slider>,
     pub slider_bounds: [Rc<Cell<Bounds<Pixels>>>; Slider::COUNT],
     /// The title bar was pressed; moving the mouse now moves the window.
-    moving: bool,
+    moving: Option<Point<Pixels>>,
     scroll: UniformListScrollHandle,
     focus: FocusHandle,
 }
@@ -272,7 +273,7 @@ impl Explorer {
             menu_just_closed: false,
             dragging: None,
             slider_bounds: Default::default(),
-            moving: false,
+            moving: None,
             scroll: UniformListScrollHandle::new(),
             focus: cx.focus_handle(),
         };
@@ -1239,7 +1240,7 @@ impl Render for Explorer {
                     cx.listener(|this, _, window, cx| this.go_forward(&GoForward, window, cx)),
                 )
                 .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, cx| {
-                    if std::mem::take(&mut this.moving) && event.dragging() {
+                    if starts_move(&mut this.moving, event) {
                         window.start_window_move();
                     }
                     if this.press.is_some() {
@@ -1274,7 +1275,7 @@ impl Render for Explorer {
                         this.end_resize(cx);
                         this.end_preview_drag(cx);
                         this.menu_just_closed = false;
-                        this.moving = false;
+                        this.moving = None;
                         this.end_drag(cx);
                     }),
                 )

@@ -67,6 +67,7 @@ embed-resource = "3.0.12"
 [dev-dependencies]
 gpui = { version = "0.3.0", features = ["test-support"] }
 
-# One small change, see vendor/README.md.
+# Small changes, see vendor/README.md.
 [patch.crates-io]
 gpui_platform_linux = { path = "vendor/gpui_platform_linux" }
+gpui_platform_windows = { path = "vendor/gpui_platform_windows" }

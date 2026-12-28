@@ -1,0 +1,315 @@
+--- a/src/events.rs
++++ b/src/events.rs
+@@ -30,6 +30,7 @@
+ pub(crate) const WM_GPUI_GPU_DEVICE_LOST: u32 = WM_GPUI_KEYBOARD_LAYOUT_CHANGED + 1;
+ pub(crate) const WM_GPUI_DISPLAYS_CHANGED: u32 = WM_GPUI_GPU_DEVICE_LOST + 1;
+ pub(crate) const WM_GPUI_PRESENTABILITY_CHANGED: u32 = WM_GPUI_DISPLAYS_CHANGED + 1;
++pub(crate) const WM_GPUI_START_FILE_DRAG: u32 = WM_GPUI_PRESENTABILITY_CHANGED + 1;
+ 
+ const SIZE_MOVE_LOOP_TIMER_ID: usize = 1;
+ 
+@@ -160,6 +161,7 @@
+             DM_POINTERHITTEST => self.handle_dm_pointer_hit_test(wparam),
+             WM_GETOBJECT => self.handle_wm_getobject(wparam, lparam),
+             WM_GPUI_PRESENTABILITY_CHANGED => self.handle_presentability_changed(wparam),
++            WM_GPUI_START_FILE_DRAG => self.handle_start_file_drag(wparam),
+             WM_GPUI_CURSOR_STYLE_CHANGED | WM_GPUI_FORCE_UPDATE_WINDOW => {
+                 self.handle_gpui_events(handle, msg, wparam, lparam)
+             }
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -91,6 +91,12 @@
+     hwnd: HWND,
+     pub(crate) a11y: RefCell<Option<A11yState>>,
+     pub mouse_position: Cell<Point<Pixels>>,
++    /// Files for `WM_GPUI_START_FILE_DRAG`.
++    pub(crate) files_to_drag: Cell<Option<Vec<PathBuf>>>,
++    /// Set while files from this window are dragged by Windows.
++    pub(crate) is_dragging_files: Cell<bool>,
++    /// Whether Ctrl was held at the last position of a drag.
++    pub(crate) is_control_dragged: Cell<bool>,
+ }
+ 
+ pub(crate) struct WindowsWindowInner {
+@@ -195,6 +201,9 @@
+             direct_manipulation,
+             a11y: RefCell::new(None),
+             mouse_position: Cell::new(Point::default()),
++            files_to_drag: Cell::new(None),
++            is_dragging_files: Cell::new(false),
++            is_control_dragged: Cell::new(false),
+         })
+     }
+ 
+@@ -965,10 +974,16 @@
+         unsafe { ShowWindowAsync(self.inner.hwnd, SW_MINIMIZE).ok().log_err() };
+     }
+ 
++    /// Maximizes the window, or restores it when it is maximized, as on the other platforms.
+     fn zoom(&self) {
+         unsafe {
+             if IsWindowVisible(self.inner.hwnd).as_bool() {
+-                ShowWindowAsync(self.inner.hwnd, SW_MAXIMIZE).ok().log_err();
++                let command = if IsZoomed(self.inner.hwnd).as_bool() {
++                    SW_RESTORE
++                } else {
++                    SW_MAXIMIZE
++                };
++                ShowWindowAsync(self.inner.hwnd, command).ok().log_err();
+             } else if let Some(mut status) = self.state.initial_placement.take() {
+                 status.state = WindowOpenState::Maximized;
+                 self.state.initial_placement.set(Some(status));
+@@ -1101,6 +1116,50 @@
+             .update_ime_position(self.inner.hwnd, caret_position);
+     }
+ 
++    fn start_window_move(&self) {
++        if !self.inner.is_movable || self.state.is_fullscreen() {
++            return;
++        }
++        // Windows has no name for this command. It is what a press on a normal title bar sends, so
++        // snapping works, and a maximized window is restored under the pointer. Windows moves the
++        // window in a loop of its own, so it must start after the current event.
++        const DRAG_MOVE: u32 = SC_MOVE | HTCAPTION;
++        unsafe {
++            ReleaseCapture().log_err();
++            PostMessageW(
++                Some(self.inner.hwnd),
++                WM_SYSCOMMAND,
++                WPARAM(DRAG_MOVE as usize),
++                LPARAM(0),
++            )
++            .log_err();
++        }
++    }
++
++    fn can_start_external_drag(&self) -> bool {
++        true
++    }
++
++    fn start_external_drag(&self, payload: &ExternalDragPayload) -> bool {
++        let ExternalDragPayload::Files(paths) = payload;
++        if paths.entries().is_empty() {
++            return false;
++        }
++        let files = paths.entries().iter().map(|(path, _)| path.clone());
++        self.state.files_to_drag.set(Some(files.collect()));
++        // The drag runs in a loop of its own until the button is released. Inside of the current
++        // event, this window could not draw or take its own files back.
++        let posted = unsafe {
++            PostMessageW(
++                Some(self.inner.hwnd),
++                WM_GPUI_START_FILE_DRAG,
++                WPARAM(self.inner.validation_number),
++                LPARAM(0),
++            )
++        };
++        posted.log_err().is_some()
++    }
++
+     fn play_system_bell(&self) {
+         // MB_OK: The sound specified as the Windows Default Beep sound.
+         let _ = unsafe { MessageBeep(MB_OK) };
+@@ -1170,10 +1229,94 @@
+     }
+ }
+ 
++impl WindowsWindowInner {
++    pub(crate) fn handle_start_file_drag(&self, wparam: WPARAM) -> Option<isize> {
++        if wparam.0 != self.validation_number {
++            return None;
++        }
++        let files = self.state.files_to_drag.take()?;
++        // The button can have been released before this message arrived.
++        if unsafe { GetKeyState(VK_LBUTTON.0 as i32) } < 0 {
++            unsafe { ReleaseCapture().log_err() };
++            self.state.is_dragging_files.set(true);
++            drag_files(self.hwnd, &files).log_err();
++            self.state.is_dragging_files.set(false);
++        }
++        if let Some(mut func) = self.state.callbacks.input.take() {
++            func(PlatformInput::FileDrop(FileDropEvent::Ended));
++            self.state.callbacks.input.set(Some(func));
++        }
++        Some(0)
++    }
++}
++
++/// Returns when the files are dropped or the drag is cancelled.
++fn drag_files(hwnd: HWND, files: &[PathBuf]) -> Result<()> {
++    struct ItemIds(Vec<*const Common::ITEMIDLIST>);
++    impl Drop for ItemIds {
++        fn drop(&mut self) {
++            for id in &self.0 {
++                unsafe { ILFree(Some(*id)) };
++            }
++        }
++    }
++
++    let mut ids = ItemIds(Vec::with_capacity(files.len()));
++    for file in files {
++        // The shell does not take paths that start with `\\?\`.
++        let path = HSTRING::from(dunce::simplified(file).as_os_str());
++        let id = unsafe { ILCreateFromPathW(&path) };
++        if id.is_null() {
++            log::warn!("a dragged file is gone or has a path that the shell cannot use");
++        } else {
++            ids.0.push(id);
++        }
++    }
++    anyhow::ensure!(!ids.0.is_empty(), "no files to drag");
++    unsafe {
++        let items = SHCreateShellItemArrayFromIDLists(&ids.0)?;
++        let data: IDataObject = items.BindToHandler(None, &BHID_DataObject)?;
++        // Without a source of its own, the shell also draws the picture at the pointer. When the
++        // target moves files, it does that itself. This side never deletes anything.
++        let effects = DROPEFFECT_COPY | DROPEFFECT_MOVE | DROPEFFECT_LINK;
++        SHDoDragDrop(Some(hwnd), &data, None, effects)?;
++    }
++    Ok(())
++}
++
+ #[implement(IDropTarget)]
+ struct WindowsDragDropHandler(pub Rc<WindowsWindowInner>);
+ 
+ impl WindowsDragDropHandler {
++    /// Windows draws a picture and a text for a drag. For its own files, the window does that.
++    fn is_own(&self) -> bool {
++        self.0.state.is_dragging_files.get()
++    }
++
++    /// The keyboard sends nothing during a drag, only the position comes with the keys.
++    fn report_control(&self, keys: MODIFIERKEYS_FLAGS) {
++        let control = keys.contains(MK_CONTROL);
++        if self.0.state.is_control_dragged.replace(control) != control {
++            self.handle_drag_drop(PlatformInput::ModifiersChanged(ModifiersChangedEvent {
++                modifiers: Modifiers {
++                    control,
++                    ..Default::default()
++                },
++                capslock: current_capslock(),
++            }));
++        }
++    }
++
++    /// What the pointer shows. Files from another program are always reported as copied, because
++    /// that program could delete them after a move.
++    fn effect(&self, keys: MODIFIERKEYS_FLAGS) -> DROPEFFECT {
++        if self.is_own() && !keys.contains(MK_CONTROL) {
++            DROPEFFECT_MOVE
++        } else {
++            DROPEFFECT_COPY
++        }
++    }
++
+     fn handle_drag_drop(&self, input: PlatformInput) {
+         if let Some(mut func) = self.0.state.callbacks.input.take() {
+             func(input);
+@@ -1187,10 +1330,11 @@
+     fn DragEnter(
+         &self,
+         pdataobj: windows::core::Ref<IDataObject>,
+-        _grfkeystate: MODIFIERKEYS_FLAGS,
++        grfkeystate: MODIFIERKEYS_FLAGS,
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
++        self.0.state.is_control_dragged.set(false);
+         unsafe {
+             let idata_obj = pdataobj.ok()?;
+             let config = FORMATETC {
+@@ -1202,7 +1346,7 @@
+             };
+             let cursor_position = POINT { x: pt.x, y: pt.y };
+             if idata_obj.QueryGetData(&config as _) == S_OK {
+-                *pdweffect = DROPEFFECT_COPY;
++                *pdweffect = self.effect(grfkeystate);
+                 let Some(mut idata) = idata_obj.GetData(&config as _).log_err() else {
+                     return Ok(());
+                 };
+@@ -1234,27 +1378,31 @@
+             } else {
+                 *pdweffect = DROPEFFECT_NONE;
+             }
+-            self.0
+-                .drop_target_helper
+-                .DragEnter(self.0.hwnd, idata_obj, &cursor_position, *pdweffect)
+-                .log_err();
++            if !self.is_own() {
++                self.0
++                    .drop_target_helper
++                    .DragEnter(self.0.hwnd, idata_obj, &cursor_position, *pdweffect)
++                    .log_err();
++            }
+         }
+         Ok(())
+     }
+ 
+     fn DragOver(
+         &self,
+-        _grfkeystate: MODIFIERKEYS_FLAGS,
++        grfkeystate: MODIFIERKEYS_FLAGS,
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
+         let mut cursor_position = POINT { x: pt.x, y: pt.y };
+         unsafe {
+-            *pdweffect = DROPEFFECT_COPY;
+-            self.0
+-                .drop_target_helper
+-                .DragOver(&cursor_position, *pdweffect)
+-                .log_err();
++            *pdweffect = self.effect(grfkeystate);
++            if !self.is_own() {
++                self.0
++                    .drop_target_helper
++                    .DragOver(&cursor_position, *pdweffect)
++                    .log_err();
++            }
+             ScreenToClient(self.0.hwnd, &mut cursor_position)
+                 .ok()
+                 .log_err();
+@@ -1268,13 +1416,14 @@
+             ),
+         });
+         self.handle_drag_drop(input);
++        self.report_control(grfkeystate);
+ 
+         Ok(())
+     }
+ 
+     fn DragLeave(&self) -> windows::core::Result<()> {
+-        unsafe {
+-            self.0.drop_target_helper.DragLeave().log_err();
++        if !self.is_own() {
++            unsafe { self.0.drop_target_helper.DragLeave().log_err() };
+         }
+         let input = PlatformInput::FileDrop(FileDropEvent::Exited);
+         self.handle_drag_drop(input);
+@@ -1285,18 +1434,20 @@
+     fn Drop(
+         &self,
+         pdataobj: windows::core::Ref<IDataObject>,
+-        _grfkeystate: MODIFIERKEYS_FLAGS,
++        grfkeystate: MODIFIERKEYS_FLAGS,
+         pt: &POINTL,
+         pdweffect: *mut DROPEFFECT,
+     ) -> windows::core::Result<()> {
+         let idata_obj = pdataobj.ok()?;
+         let mut cursor_position = POINT { x: pt.x, y: pt.y };
+         unsafe {
+-            *pdweffect = DROPEFFECT_COPY;
+-            self.0
+-                .drop_target_helper
+-                .Drop(idata_obj, &cursor_position, *pdweffect)
+-                .log_err();
++            *pdweffect = self.effect(grfkeystate);
++            if !self.is_own() {
++                self.0
++                    .drop_target_helper
++                    .Drop(idata_obj, &cursor_position, *pdweffect)
++                    .log_err();
++            }
+             ScreenToClient(self.0.hwnd, &mut cursor_position)
+                 .ok()
+                 .log_err();

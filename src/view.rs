@@ -5,7 +5,9 @@
 
 use std::sync::{Arc, LazyLock};
 
-use gpui::{AnimationExt, Div, FontWeight, Image, ImageFormat, SharedString, Stateful, img};
+use gpui::{
+    AnimationExt, Div, FontWeight, Image, ImageFormat, MouseDownEvent, SharedString, Stateful, img,
+};
 
 use super::own_sidebar::{DraggedSection, category_of};
 use super::*;
@@ -116,7 +118,9 @@ impl Explorer {
             .gap(px(2.))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.moving = true),
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    this.moving = Some(event.position);
+                }),
             )
             .on_click(|event, window, _| {
                 if event.click_count() == 2 {

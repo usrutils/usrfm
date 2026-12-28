@@ -9,7 +9,8 @@ use std::time::SystemTime;
 
 use gpui::{
     AnyElement, ClickEvent, Context, Div, Focusable, FontWeight, KeyDownEvent, MouseButton,
-    MouseMoveEvent, ObjectFit, SharedString, Stateful, Window, black, div, img, prelude::*, px,
+    MouseDownEvent, MouseMoveEvent, ObjectFit, SharedString, Stateful, Window, black, div, img,
+    prelude::*, px,
 };
 use jiff::{Timestamp, tz::TimeZone};
 
@@ -28,7 +29,8 @@ use crate::motion::{drop_in, fade_in};
 use crate::settings::{Sizes, Unit, Units};
 use crate::theme::{MONO, SANS, Theme};
 use crate::widgets::{
-    action_button, bar, disk_bar, heading, keyboard, mono, segment, segments, switch, window_glyph,
+    action_button, bar, disk_bar, heading, keyboard, mono, segment, segments, starts_move, switch,
+    window_glyph,
 };
 
 const PADDING: f32 = 18.;
@@ -300,7 +302,9 @@ impl Properties {
             .justify_between()
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.is_moving = true),
+                cx.listener(|this, event: &MouseDownEvent, _, _| {
+                    this.moving = Some(event.position);
+                }),
             )
             .on_click(|event, window, _| {
                 if event.click_count() == 2 {
@@ -1399,13 +1403,13 @@ impl Render for Properties {
             }))
             // Later than the press, so a double click still arrives.
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, window, _| {
-                if std::mem::take(&mut this.is_moving) && event.dragging() {
+                if starts_move(&mut this.moving, event) {
                     window.start_window_move();
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _, _, _| this.is_moving = false),
+                cx.listener(|this, _, _, _| this.moving = None),
             )
             .size_full()
             .flex()

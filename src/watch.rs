@@ -59,7 +59,7 @@ impl Explorer {
                 changes.try_recv().ok();
                 // Rows must not move below the mouse or a text field.
                 while this
-                    .read_with(cx, |this, _| this.is_in_use())
+                    .read_with(cx, |this, cx| this.is_in_use(cx))
                     .unwrap_or(false)
                 {
                     cx.background_executor().timer(QUIET).await;
@@ -74,14 +74,15 @@ impl Explorer {
         }));
     }
 
-    fn is_in_use(&self) -> bool {
+    pub(super) fn is_in_use(&self, cx: &gpui::App) -> bool {
         self.loading
             || self.press.is_some()
             || self.resizing.is_some()
             || self.menu.is_some()
             || self.is_renaming()
             || self.is_grabbed()
-            || self.work.drag.is_some()
+            // It stays there after the files went to another program.
+            || (self.work.drag.is_some() && cx.has_active_drag())
     }
 
     /// Watches what is on screen, and nothing else.
